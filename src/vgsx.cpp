@@ -949,6 +949,8 @@ void VGSX::reset(void)
     this->saveImplicit();
     this->implicitSave = {};
     this->implicitSaveEnabled = false;
+    this->keyboard = {};
+    this->keyboard.readStatus = 1;
     this->ctx.save = {};
     constexpr uint32_t RAM_BASE = 0xF00000;
     const uint32_t ramSize = static_cast<uint32_t>(sizeof(this->ctx.ram));
@@ -1165,15 +1167,17 @@ uint32_t VGSX::inPort(uint32_t address)
         case VGS_ADDR_VGM_POSITION: return ((VgmDriver*)this->vgmdrv)->getPositionSamples();
         case VGS_ADDR_SFX_MASTER: return this->ctx.sfxMasterVolume;
 
-        case VGS_ADDR_KEY_UP: return this->key.up;
-        case VGS_ADDR_KEY_DOWN: return this->key.down;
-        case VGS_ADDR_KEY_LEFT: return this->key.left;
-        case VGS_ADDR_KEY_RIGHT: return this->key.right;
-        case VGS_ADDR_KEY_A: return this->key.a;
-        case VGS_ADDR_KEY_B: return this->key.b;
-        case VGS_ADDR_KEY_X: return this->key.x;
-        case VGS_ADDR_KEY_Y: return this->key.y;
-        case VGS_ADDR_KEY_START: return this->key.start;
+        case VGS_ADDR_KEYBOARD_MODE: return keyboard.enabled;
+        case VGS_ADDR_KEYBOARD_READ: return keyboard.readStatus;
+        case VGS_ADDR_KEY_UP: return this->key.up | (!keyboard.enabled && keyboardPad.up);
+        case VGS_ADDR_KEY_DOWN: return this->key.down | (!keyboard.enabled && keyboardPad.down);
+        case VGS_ADDR_KEY_LEFT: return this->key.left | (!keyboard.enabled && keyboardPad.left);
+        case VGS_ADDR_KEY_RIGHT: return this->key.right | (!keyboard.enabled && keyboardPad.right);
+        case VGS_ADDR_KEY_A: return this->key.a | (!keyboard.enabled && keyboardPad.a);
+        case VGS_ADDR_KEY_B: return this->key.b | (!keyboard.enabled && keyboardPad.b);
+        case VGS_ADDR_KEY_X: return this->key.x | (!keyboard.enabled && keyboardPad.x);
+        case VGS_ADDR_KEY_Y: return this->key.y | (!keyboard.enabled && keyboardPad.y);
+        case VGS_ADDR_KEY_START: return this->key.start | (!keyboard.enabled && keyboardPad.start);
         case VGS_ADDR_SW_PUSH0: return this->key.sw_push[0];
         case VGS_ADDR_SW_PUSH1: return this->key.sw_push[1];
         case VGS_ADDR_SW_PUSH2: return this->key.sw_push[2];
@@ -1519,6 +1523,16 @@ void VGSX::outPort(uint32_t address, uint32_t value)
             return;
         }
 
+        case VGS_ADDR_KEYBOARD_MODE:
+            keyboard.enabled = value != 0;
+            return;
+        case VGS_ADDR_KEYBOARD_READ:
+            keyboard.readStatus = 1;
+            if (keyboard.enabled && value >= RAM_BASE && value <= RAM_LIMIT - sizeof(keyboard.state)) {
+                memcpy(&ctx.ram[value - RAM_BASE], keyboard.state, sizeof(keyboard.state));
+                keyboard.readStatus = 0;
+            }
+            return;
         case VGS_ADDR_KEY_TYPE:
             switch (value) {
                 case VGS_KEY_ID_KEYBOARD: this->gamepadType = GamepadType::Keyboard; return;

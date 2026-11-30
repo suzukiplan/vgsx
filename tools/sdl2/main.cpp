@@ -12,6 +12,7 @@
 #include <cstring>
 #include <vector>
 #include "vgsx.h"
+#include "../../lib/vgs_keycodes.h"
 #include "../../src/crt_helper.hpp"
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -48,6 +49,155 @@ static int getSwitchIndexFromKeycode(SDL_Keycode keycode)
         case SDLK_9: return 9;
     }
     return -1;
+}
+
+static void updateKeyboard()
+{
+    static constexpr struct { VGSK key; SDL_Scancode scan; } mapping[] = {
+        {VGSK_0, SDL_SCANCODE_0},
+        {VGSK_1, SDL_SCANCODE_1},
+        {VGSK_2, SDL_SCANCODE_2},
+        {VGSK_3, SDL_SCANCODE_3},
+        {VGSK_4, SDL_SCANCODE_4},
+        {VGSK_5, SDL_SCANCODE_5},
+        {VGSK_6, SDL_SCANCODE_6},
+        {VGSK_7, SDL_SCANCODE_7},
+        {VGSK_8, SDL_SCANCODE_8},
+        {VGSK_9, SDL_SCANCODE_9},
+        {VGSK_A, SDL_SCANCODE_A},
+        {VGSK_ADD, SDL_SCANCODE_KP_PLUS},
+        {VGSK_APOSTROPHE, SDL_SCANCODE_APOSTROPHE},
+        {VGSK_APPS, SDL_SCANCODE_APPLICATION},
+        {VGSK_B, SDL_SCANCODE_B},
+        {VGSK_BACK, SDL_SCANCODE_BACKSPACE},
+        {VGSK_BACKSLASH, SDL_SCANCODE_BACKSLASH},
+        {VGSK_C, SDL_SCANCODE_C},
+        {VGSK_CALCULATOR, SDL_SCANCODE_CALCULATOR},
+        {VGSK_CAPITAL, SDL_SCANCODE_CAPSLOCK},
+        {VGSK_COMMA, SDL_SCANCODE_COMMA},
+        {VGSK_CONVERT, SDL_SCANCODE_INTERNATIONAL4},
+        {VGSK_D, SDL_SCANCODE_D},
+        {VGSK_DECIMAL, SDL_SCANCODE_KP_PERIOD},
+        {VGSK_DELETE, SDL_SCANCODE_DELETE},
+        {VGSK_DIVIDE, SDL_SCANCODE_KP_DIVIDE},
+        {VGSK_DOWN, SDL_SCANCODE_DOWN},
+        {VGSK_E, SDL_SCANCODE_E},
+        {VGSK_END, SDL_SCANCODE_END},
+        {VGSK_EQUALS, SDL_SCANCODE_EQUALS},
+        {VGSK_ESCAPE, SDL_SCANCODE_ESCAPE},
+        {VGSK_F, SDL_SCANCODE_F},
+        {VGSK_F1, SDL_SCANCODE_F1},
+        {VGSK_F2, SDL_SCANCODE_F2},
+        {VGSK_F3, SDL_SCANCODE_F3},
+        {VGSK_F4, SDL_SCANCODE_F4},
+        {VGSK_F5, SDL_SCANCODE_F5},
+        {VGSK_F6, SDL_SCANCODE_F6},
+        {VGSK_F7, SDL_SCANCODE_F7},
+        {VGSK_F8, SDL_SCANCODE_F8},
+        {VGSK_F9, SDL_SCANCODE_F9},
+        {VGSK_F10, SDL_SCANCODE_F10},
+        {VGSK_F11, SDL_SCANCODE_F11},
+        {VGSK_F12, SDL_SCANCODE_F12},
+        {VGSK_F13, SDL_SCANCODE_F13},
+        {VGSK_F14, SDL_SCANCODE_F14},
+        {VGSK_F15, SDL_SCANCODE_F15},
+        {VGSK_G, SDL_SCANCODE_G},
+        {VGSK_GRAVE, SDL_SCANCODE_GRAVE},
+        {VGSK_H, SDL_SCANCODE_H},
+        {VGSK_HOME, SDL_SCANCODE_HOME},
+        {VGSK_I, SDL_SCANCODE_I},
+        {VGSK_INSERT, SDL_SCANCODE_INSERT},
+        {VGSK_J, SDL_SCANCODE_J},
+        {VGSK_K, SDL_SCANCODE_K},
+        {VGSK_KANA, SDL_SCANCODE_INTERNATIONAL2},
+        {VGSK_KANJI, SDL_SCANCODE_LANG5},
+        {VGSK_L, SDL_SCANCODE_L},
+        {VGSK_LBRACKET, SDL_SCANCODE_LEFTBRACKET},
+        {VGSK_LCONTROL, SDL_SCANCODE_LCTRL},
+        {VGSK_LEFT, SDL_SCANCODE_LEFT},
+        {VGSK_LMENU, SDL_SCANCODE_LALT},
+        {VGSK_LSHIFT, SDL_SCANCODE_LSHIFT},
+        {VGSK_LWIN, SDL_SCANCODE_LGUI},
+        {VGSK_M, SDL_SCANCODE_M},
+        {VGSK_MAIL, SDL_SCANCODE_MAIL},
+        {VGSK_MEDIASELECT, SDL_SCANCODE_MEDIASELECT},
+        {VGSK_MEDIASTOP, SDL_SCANCODE_AUDIOSTOP},
+        {VGSK_MINUS, SDL_SCANCODE_MINUS},
+        {VGSK_MULTIPLY, SDL_SCANCODE_KP_MULTIPLY},
+        {VGSK_MUTE, SDL_SCANCODE_MUTE},
+        {VGSK_MYCOMPUTER, SDL_SCANCODE_COMPUTER},
+        {VGSK_N, SDL_SCANCODE_N},
+        {VGSK_NEXT, SDL_SCANCODE_PAGEDOWN},
+        {VGSK_NEXTTRACK, SDL_SCANCODE_AUDIONEXT},
+        {VGSK_NOCONVERT, SDL_SCANCODE_INTERNATIONAL5},
+        {VGSK_NUMLOCK, SDL_SCANCODE_NUMLOCKCLEAR},
+        {VGSK_NUMPAD0, SDL_SCANCODE_KP_0},
+        {VGSK_NUMPAD1, SDL_SCANCODE_KP_1},
+        {VGSK_NUMPAD2, SDL_SCANCODE_KP_2},
+        {VGSK_NUMPAD3, SDL_SCANCODE_KP_3},
+        {VGSK_NUMPAD4, SDL_SCANCODE_KP_4},
+        {VGSK_NUMPAD5, SDL_SCANCODE_KP_5},
+        {VGSK_NUMPAD6, SDL_SCANCODE_KP_6},
+        {VGSK_NUMPAD7, SDL_SCANCODE_KP_7},
+        {VGSK_NUMPAD8, SDL_SCANCODE_KP_8},
+        {VGSK_NUMPAD9, SDL_SCANCODE_KP_9},
+        {VGSK_NUMPADCOMMA, SDL_SCANCODE_KP_COMMA},
+        {VGSK_NUMPADENTER, SDL_SCANCODE_KP_ENTER},
+        {VGSK_NUMPADEQUALS, SDL_SCANCODE_KP_EQUALS},
+        {VGSK_O, SDL_SCANCODE_O},
+        {VGSK_OEM_102, SDL_SCANCODE_NONUSBACKSLASH},
+        {VGSK_P, SDL_SCANCODE_P},
+        {VGSK_PAUSE, SDL_SCANCODE_PAUSE},
+        {VGSK_PERIOD, SDL_SCANCODE_PERIOD},
+        {VGSK_PLAYPAUSE, SDL_SCANCODE_AUDIOPLAY},
+        {VGSK_POWER, SDL_SCANCODE_POWER},
+        {VGSK_PREVTRACK, SDL_SCANCODE_AUDIOPREV},
+        {VGSK_PRIOR, SDL_SCANCODE_PAGEUP},
+        {VGSK_Q, SDL_SCANCODE_Q},
+        {VGSK_R, SDL_SCANCODE_R},
+        {VGSK_RBRACKET, SDL_SCANCODE_RIGHTBRACKET},
+        {VGSK_RCONTROL, SDL_SCANCODE_RCTRL},
+        {VGSK_RETURN, SDL_SCANCODE_RETURN},
+        {VGSK_RIGHT, SDL_SCANCODE_RIGHT},
+        {VGSK_RMENU, SDL_SCANCODE_RALT},
+        {VGSK_RSHIFT, SDL_SCANCODE_RSHIFT},
+        {VGSK_RWIN, SDL_SCANCODE_RGUI},
+        {VGSK_S, SDL_SCANCODE_S},
+        {VGSK_SCROLL, SDL_SCANCODE_SCROLLLOCK},
+        {VGSK_SEMICOLON, SDL_SCANCODE_SEMICOLON},
+        {VGSK_SLASH, SDL_SCANCODE_SLASH},
+        {VGSK_SLEEP, SDL_SCANCODE_SLEEP},
+        {VGSK_SPACE, SDL_SCANCODE_SPACE},
+        {VGSK_STOP, SDL_SCANCODE_STOP},
+        {VGSK_SUBTRACT, SDL_SCANCODE_KP_MINUS},
+        {VGSK_SYSRQ, SDL_SCANCODE_PRINTSCREEN},
+        {VGSK_T, SDL_SCANCODE_T},
+        {VGSK_TAB, SDL_SCANCODE_TAB},
+        {VGSK_U, SDL_SCANCODE_U},
+        {VGSK_UNDERLINE, SDL_SCANCODE_INTERNATIONAL1},
+        {VGSK_UP, SDL_SCANCODE_UP},
+        {VGSK_V, SDL_SCANCODE_V},
+        {VGSK_VOLUMEDOWN, SDL_SCANCODE_VOLUMEDOWN},
+        {VGSK_VOLUMEUP, SDL_SCANCODE_VOLUMEUP},
+        {VGSK_W, SDL_SCANCODE_W},
+        {VGSK_WEBBACK, SDL_SCANCODE_AC_BACK},
+        {VGSK_WEBFAVORITES, SDL_SCANCODE_AC_BOOKMARKS},
+        {VGSK_WEBFORWARD, SDL_SCANCODE_AC_FORWARD},
+        {VGSK_WEBHOME, SDL_SCANCODE_AC_HOME},
+        {VGSK_WEBREFRESH, SDL_SCANCODE_AC_REFRESH},
+        {VGSK_WEBSEARCH, SDL_SCANCODE_AC_SEARCH},
+        {VGSK_WEBSTOP, SDL_SCANCODE_AC_STOP},
+        {VGSK_X, SDL_SCANCODE_X},
+        {VGSK_Y, SDL_SCANCODE_Y},
+        {VGSK_YEN, SDL_SCANCODE_INTERNATIONAL3},
+        {VGSK_Z, SDL_SCANCODE_Z},
+    };
+    const Uint8* held = SDL_GetKeyboardState(nullptr);
+    for (const auto& entry : mapping) {
+        vgsx.keyboard.state[entry.key] = held[entry.scan];
+    }
+    vgsx.keyboard.state[VGSK_AT] = held[SDL_GetScancodeFromKey(SDLK_AT)];
+    vgsx.keyboard.state[VGSK_COLON] = held[SDL_GetScancodeFromKey(SDLK_COLON)];
 }
 
 static SDL_Texture* createDisplayTexture(SDL_Renderer* renderer, int width, int height)
@@ -567,22 +717,26 @@ int main(int argc, char* argv[])
             } else if (event.type == SDL_KEYDOWN) {
                 const int switchIndex = getSwitchIndexFromKeycode(event.key.keysym.sym);
                 if (0 <= switchIndex) {
-                    if (!swPressed[switchIndex]) {
+                    if (!vgsx.keyboard.enabled && !swPressed[switchIndex]) {
                         vgsx.key.sw_push[switchIndex] = 1;
                         swPressed[switchIndex] = true;
                     }
                     continue;
                 }
                 switch (event.key.keysym.sym) {
-                    case SDLK_UP: vgsx.key.up = 1; break;
-                    case SDLK_DOWN: vgsx.key.down = 1; break;
-                    case SDLK_LEFT: vgsx.key.left = 1; break;
-                    case SDLK_RIGHT: vgsx.key.right = 1; break;
-                    case SDLK_z: vgsx.key.a = 1; break;
-                    case SDLK_x: vgsx.key.b = 1; break;
-                    case SDLK_a: vgsx.key.x = 1; break;
-                    case SDLK_s: vgsx.key.y = 1; break;
-                    case SDLK_SPACE: vgsx.key.start = 1; break;
+                    case SDLK_UP: vgsx.keyboardPad.up = 1; break;
+                    case SDLK_DOWN: vgsx.keyboardPad.down = 1; break;
+                    case SDLK_LEFT: vgsx.keyboardPad.left = 1; break;
+                    case SDLK_RIGHT: vgsx.keyboardPad.right = 1; break;
+                    case SDLK_z: vgsx.keyboardPad.a = 1; break;
+                    case SDLK_x: vgsx.keyboardPad.b = 1; break;
+                    case SDLK_a: vgsx.keyboardPad.x = 1; break;
+                    case SDLK_s: vgsx.keyboardPad.y = 1; break;
+                    case SDLK_SPACE: vgsx.keyboardPad.start = 1; break;
+                    default: break;
+                }
+                if (vgsx.keyboard.enabled) continue;
+                switch (event.key.keysym.sym) {
                     case SDLK_f:
                         enableCrtFilter = !enableCrtFilter;
                         printf("CRT filter: %s\n", enableCrtFilter ? "ON" : "OFF");
@@ -598,15 +752,15 @@ int main(int argc, char* argv[])
                     continue;
                 }
                 switch (event.key.keysym.sym) {
-                    case SDLK_UP: vgsx.key.up = 0; break;
-                    case SDLK_DOWN: vgsx.key.down = 0; break;
-                    case SDLK_LEFT: vgsx.key.left = 0; break;
-                    case SDLK_RIGHT: vgsx.key.right = 0; break;
-                    case SDLK_z: vgsx.key.a = 0; break;
-                    case SDLK_x: vgsx.key.b = 0; break;
-                    case SDLK_a: vgsx.key.x = 0; break;
-                    case SDLK_s: vgsx.key.y = 0; break;
-                    case SDLK_SPACE: vgsx.key.start = 0; break;
+                    case SDLK_UP: vgsx.keyboardPad.up = 0; break;
+                    case SDLK_DOWN: vgsx.keyboardPad.down = 0; break;
+                    case SDLK_LEFT: vgsx.keyboardPad.left = 0; break;
+                    case SDLK_RIGHT: vgsx.keyboardPad.right = 0; break;
+                    case SDLK_z: vgsx.keyboardPad.a = 0; break;
+                    case SDLK_x: vgsx.keyboardPad.b = 0; break;
+                    case SDLK_a: vgsx.keyboardPad.x = 0; break;
+                    case SDLK_s: vgsx.keyboardPad.y = 0; break;
+                    case SDLK_SPACE: vgsx.keyboardPad.start = 0; break;
                 }
             }
         }
@@ -614,6 +768,7 @@ int main(int argc, char* argv[])
             eventsEnd = checkpoint();
             pthread_mutex_lock(&soundMutex);
             audioLockEnd = checkpoint();
+            if (!consoleMode) updateKeyboard();
             updateMouse(window, enableMouse);
             inputEnd = checkpoint();
             vgsx.tick();

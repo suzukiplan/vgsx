@@ -879,6 +879,8 @@ In はプログラムからの読み出し、Out は書き込みを表します�
 | 0xE02114 |  o  |  -  | [Gamepad: Button ID (Start)](#0xe021xxio---gamepad-types) |
 | 0xE02118 |  -  |  o  | [Gamepad: Button Name (ID)](#0xe021xxio---gamepad-types) |
 | 0xE0211C |  -  |  o  | [Gamepad: Button Name (Address)](#0xe021xxio---gamepad-types) |
+| 0xE02200 |  o  |  o  | [PC Keyboard: Mode](#0xe022xxio---pc-keyboard) |
+| 0xE02204 |  o  |  o  | [PC Keyboard: Read](#0xe022xxio---pc-keyboard) |
 | 0xE03000 |  -  |  o  | [SaveData: Address](#0xe030xxio---savedata) |
 | 0xE03004 |  o  |  o  | [SaveData: Execute](#0xe030xxio---savedata) |
 | 0xE03008 |  o  |  -  | [SaveData: Size](#0xe030xxio---savedata) |
@@ -1197,6 +1199,37 @@ VGS_OUT_KEY_BUTTON_ID = 14;
 VGS_OUT_KEY_BUTTON_NAME = (uint32_t)buf;
 // buf には "OPTIONS\\0" が格納されます
 ```
+
+### 0xE022xx[io] - PC Keyboard
+
+PCキーボードモードを有効にすることで、PCキーボードを使用するタイプのゲームを開発することができます。
+
+- 0xE02200: 有効化・状態確認（デフォルト: 無効）
+- 0xE02204: 入力状態のアドレス設定と読み取り
+
+```c
+// 有効化
+vgs_keyboard_enabled(ON);
+
+// 読み取り
+char buf[256];
+if (0 != vgs_keyboard_read((uint32_t)buf)) {
+  // error
+} else {
+  if (buf[VGSK_A]) {
+    // Pressing A
+  }
+  if (buf[VGSK_SPACE]) {
+    // Pressing SPACE
+  }
+}
+```
+
+読み取り先には RAM 上の連続した 256 バイトが必要です。押下中のキーは 1、それ以外は 0 になります。0xE02204 からは直前の読み取り結果（成功時 0、無効モードまたはアドレス範囲外の場合 1）を取得できます。
+
+注意点:
+
+- PCキーボードモードを有効にすると、キーボードによるゲームパッド入力が無効になります。
 
 ### 0xE030xx[io] - SaveData
 

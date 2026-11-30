@@ -159,7 +159,13 @@ class VGSX
         uint8_t y;
         uint8_t start;
         uint8_t sw_push[10];
-    } key;
+    } key, keyboardPad{};
+
+    struct {
+        bool enabled;
+        uint32_t readStatus;
+        uint8_t state[256];
+    } keyboard{};
 
     enum class LogLevel {
         I, // Information
