@@ -453,6 +453,7 @@ extern "C" uint32_t m68k_read_memory_8(uint32_t address)
     } else if (0xF00000 <= address) {
         return vgsx.ctx.ram[address & 0xFFFFF];
     }
+    if (address >= VGS_ADDR_YM2612_WRITE && address < VGS_ADDR_YM2612_WRITE + 4) return 0;
     return 0xFF;
 }
 
@@ -1083,7 +1084,7 @@ void VGSX::tickSound(int16_t* buf, int samples)
 {
     memset(buf, 0, samples * 2);
     auto helper = (VgmDriver*)this->vgmdrv;
-    if (!helper->isEnded() && !this->ctx.vgmPause) {
+    if (!this->ctx.vgmPause) {
         helper->render(buf, samples);
     }
     if (this->ctx.vgmMasterVolume < VGS_MASTER_VOLUME_MAX - 1) {
@@ -1104,6 +1105,8 @@ void VGSX::tickSound(int16_t* buf, int samples)
         this->ctx.vgmFadeout++;
         if (FADEOUT_FRAMES <= this->ctx.vgmFadeout) {
             helper->setEnded();
+            this->ctx.vgmFadeout = 0;
+            this->ctx.vgmPause = false;
         }
     }
     for (int i = 0; i < 0x100; i++) {
@@ -1313,6 +1316,7 @@ uint32_t VGSX::inPort(uint32_t address)
         case VGS_ADDR_MOUSE_RIGHT_CLICK: return this->ctx.mouse.right.click ? 1 : 0;
         case VGS_ADDR_MOUSE_RIGHT_CLICK_X: return this->ctx.mouse.right.pushStartX;
         case VGS_ADDR_MOUSE_RIGHT_CLICK_Y: return this->ctx.mouse.right.pushStartY;
+        case VGS_ADDR_YM2612_WRITE: return 0;
         case VGS_ADDR_YM2612_FREQ0: return ((VgmDriver*)this->vgmdrv)->getFrequency(ChipType::YM2612, 0);
         case VGS_ADDR_YM2612_FREQ1: return ((VgmDriver*)this->vgmdrv)->getFrequency(ChipType::YM2612, 1);
         case VGS_ADDR_YM2612_FREQ2: return ((VgmDriver*)this->vgmdrv)->getFrequency(ChipType::YM2612, 2);
@@ -1392,6 +1396,9 @@ void VGSX::outPort(uint32_t address, uint32_t value)
             }
             return;
 
+        case VGS_ADDR_YM2612_WRITE:
+            ((VgmDriver*)this->vgmdrv)->queueDirectWrite(value);
+            return;
         case VGS_ADDR_VGM_PLAY: // Play VGM
             value &= 0xFFFF;
             if (this->ctx.vgmData[value].data) {
@@ -1407,6 +1414,7 @@ void VGSX::outPort(uint32_t address, uint32_t value)
         case VGS_ADDR_VGM_PLAY_OPT:
             switch (value) {
                 case VGS_VGM_OPT_STOP:
+                    this->ctx.vgmPause = false;
                     ((VgmDriver*)this->vgmdrv)->setEnded();
                     this->ctx.vgmFadeout = 0;
                     break;

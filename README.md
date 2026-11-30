@@ -1002,6 +1002,7 @@ In means a read by the program; Out means a write. `o` indicates a supported ope
 | 0xE0620C |  o  |  o  | [YM2612: Channel 3 Mute](#0xe06xxx---ym2612) |
 | 0xE06210 |  o  |  o  | [YM2612: Channel 4 Mute](#0xe06xxx---ym2612) |
 | 0xE06214 |  o  |  o  | [YM2612: Channel 5 Mute](#0xe06xxx---ym2612) |
+| 0xE06300 |  -  |  o  | [YM2612: Register write](#0xe06xxx---ym2612) |
 | 0xE07000 |  o  |  -  | [Debug Switch](#0xe070xx---debug-switch) |
 | 0xE07004 |  o  |  -  | [Debug Switch](#0xe070xx---debug-switch) |
 | 0xE07008 |  o  |  -  | [Debug Switch](#0xe070xx---debug-switch) |
@@ -1518,6 +1519,7 @@ You can read the current YM2612 playback state for each channel.
 - `0xE06000` to `0xE06014`: Channel frequency values for channels 0 to 5 (input only)
 - `0xE06100` to `0xE06114`: Channel volume values for channels 0 to 5 (input only)
 - `0xE06200` to `0xE06214`: Channel mute flags for channels 0 to 5 (input/output)
+- `0xE06300` accepts a 32-bit write containing `(port << 16) | (reg << 8) | data`. Use port 0 or 1. Direct writes share the VGM player’s six channels and also work without a VGM file.
 
 Remarks:
 
