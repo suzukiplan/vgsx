@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -1399,6 +1400,64 @@ static int test_implicit_save()
     return 0;
 }
 
+static int test_direct_fm()
+{
+    vgsx.reset();
+    auto write = [](uint32_t reg, uint8_t value) {
+        vgsx.outPort(VGS_ADDR_YM2612_WRITE, (reg << 8) | value);
+    };
+    auto generate = [](int frames) {
+        std::vector<int16_t> pcm(frames * 2);
+        vgsx.tickSound(pcm.data(), pcm.size());
+        return pcm;
+    };
+    auto note = [&]() {
+        write(0xb0, 7);
+        write(0xb4, 0xc0);
+        for (int offset : {0, 4, 8, 12}) {
+            write(0x30 + offset, 1);
+            write(0x40 + offset, 0x18);
+            write(0x50 + offset, 0x1f);
+            write(0x80 + offset, 0x0f);
+        }
+        write(0xa4, 0x22);
+        write(0xa0, 0x69);
+        write(0x28, 0xf0);
+    };
+    note();
+    auto pcm = generate(256);
+    if (*std::max_element(pcm.begin(), pcm.end()) == *std::min_element(pcm.begin(), pcm.end()) ||
+        vgsx.inPort(VGS_ADDR_YM2612_FREQ0) != 0x2269 || vgsx.inPort(VGS_ADDR_VGM_POSITION)) {
+        return fail("standalone FM note");
+    }
+    auto song = makeVgm({0x52, 0xa0, 0x11, 0x53, 0xa0, 0x44, 0x61, 4, 0, 0x66}, 3);
+    if (!vgsx.loadVgm(0, song.data(), song.size())) return fail("direct FM fixture");
+    vgsx.outPort(VGS_ADDR_VGM_PLAY, 0);
+    if (vgsx.inPort(VGS_ADDR_YM2612_FREQ0)) return fail("play clears direct FM state");
+    note();
+    generate(1);
+    if (vgsx.inPort(VGS_ADDR_YM2612_FREQ0) != 0x2269) return fail("direct write follows VGM");
+    generate(4);
+    if (vgsx.inPort(VGS_ADDR_YM2612_FREQ0) != 0x2269 ||
+        vgsx.inPort(VGS_ADDR_YM2612_FREQ3) != 0x44 ||
+        vgsx.inPort(VGS_ADDR_VGM_POSITION) != 1) return fail("shared FM across VGM loop");
+    for (auto stop : {VGS_VGM_OPT_STOP, VGS_VGM_OPT_FADEOUT}) {
+        vgsx.outPort(VGS_ADDR_VGM_PLAY_OPT, VGS_VGM_OPT_PAUSE);
+        write(0xa1, 0x77);
+        generate(1);
+        if (vgsx.inPort(VGS_ADDR_YM2612_FREQ1)) return fail("paused direct write");
+        vgsx.outPort(VGS_ADDR_VGM_PLAY_OPT, stop);
+        for (int i = 0; i < 100; i++) generate(1);
+        if (vgsx.inPort(VGS_ADDR_YM2612_FREQ0) || vgsx.inPort(VGS_ADDR_YM2612_FREQ1)) {
+            return fail("stop clears FM state and pending writes");
+        }
+        note();
+        generate(1);
+        if (vgsx.inPort(VGS_ADDR_YM2612_FREQ0) != 0x2269) return fail("direct FM after stop");
+    }
+    return 0;
+}
+
 static int test_bgm(const char* apiElf)
 {
     auto first = makeVgm({0x61, 0x10, 0x27, 0x66}); // 10,000 samples
@@ -1497,6 +1556,11 @@ static int test_bgm(const char* apiElf)
         vgsx.ctx.ram[0x1023] = 1;
         vgsx.tick();
         if (position() != 0) return fail("MC68030 stop API");
+        vgsx.ctx.ram[0x1023] = 4;
+        vgsx.tick();
+        generate(1);
+        if (ram32(0x1014) || vgsx.inPort(VGS_ADDR_YM2612_FREQ3) != 0x37 ||
+            vgsx.inPort(VGS_ADDR_YM2612_FREQ0) || position()) return fail("MC68030 direct FM access");
     }
     vgsx.reset();
     if (position() != 0) return fail("BGM system reset position");
@@ -1534,6 +1598,7 @@ int main(int argc, char** argv)
     if (int rc = test_palette_1024_addressing_and_rendering(vgsx); rc) return rc;
 
     if (int rc = test_implicit_save(); rc) return rc;
+    if (int rc = test_direct_fm(); rc) return rc;
     if (int rc = test_bgm(argc > 1 ? argv[1] : nullptr); rc) return rc;
 
     std::fprintf(stderr, "OK\n");

@@ -3606,6 +3606,8 @@ void ym2612::reset()
 {
     // reset the engines
     m_fm.reset();
+    m_dac_data = 0;
+    m_dac_enable = 0;
     m_pin_ch_out_valid = 0;
     m_pin_output_valid = 0;
     m_pin_ch_out_value.fill(0);
