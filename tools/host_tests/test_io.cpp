@@ -1567,10 +1567,41 @@ static int test_bgm(const char* apiElf)
     return 0;
 }
 
+static int test_keyboard()
+{
+    constexpr uint32_t lastBuffer = 0xFFFF00;
+    vgsx.reset();
+    if (vgsx.inPort(VGS_ADDR_KEYBOARD_MODE)) return fail("keyboard reset mode");
+    auto read = [](uint32_t addr) {
+        vgsx.outPort(VGS_ADDR_KEYBOARD_READ, addr);
+        return vgsx.inPort(VGS_ADDR_KEYBOARD_READ);
+    };
+    if (!read(lastBuffer)) return fail("disabled keyboard read");
+    vgsx.keyboardPad.a = 1;
+    vgsx.outPort(VGS_ADDR_KEYBOARD_MODE, 1);
+    if (!vgsx.inPort(VGS_ADDR_KEYBOARD_MODE) || vgsx.inPort(VGS_ADDR_KEY_A))
+        return fail("keyboard mode routing");
+    vgsx.key.a = 1;
+    if (!vgsx.inPort(VGS_ADDR_KEY_A)) return fail("independent gamepad input");
+    vgsx.key.a = 0;
+    vgsx.keyboard.state[10] = 1;
+    if (read(lastBuffer) || memcmp(&vgsx.ctx.ram[0xFFF00], vgsx.keyboard.state, 256))
+        return fail("keyboard snapshot at RAM limit");
+    vgsx.keyboard.state[10] = 0;
+    if (!read(lastBuffer + 1) || !read(0xEFFFFF) || !read(0xFFFFFFFF) ||
+        vgsx.ctx.ram[0xFFF0A] != 1) return fail("keyboard invalid destination");
+    if (read(lastBuffer) || vgsx.ctx.ram[0xFFF0A]) return fail("keyboard release");
+    vgsx.outPort(VGS_ADDR_KEYBOARD_MODE, 0);
+    if (!vgsx.inPort(VGS_ADDR_KEY_A)) return fail("restore keyboard gamepad");
+    vgsx.keyboardPad.a = 0;
+    return 0;
+}
+
 int main(int argc, char** argv)
 {
     vgsx.disableBootBios();
 
+    if (int rc = test_keyboard(); rc) return rc;
     if (int rc = test_readme_vdp_register_doc(); rc) return rc;
     if (int rc = test_frame_pacer(); rc) return rc;
     if (int rc = test_native_display_upload(); rc) return rc;

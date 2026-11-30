@@ -27,7 +27,7 @@ clean:
 vgsx: ${OBJECTS}
 	g++ -o $@ ${OBJECTS} `sdl2-config --libs`
 
-main.o: main.cpp ${HEADER_FILES}
+main.o: main.cpp ../../lib/vgs_keycodes.h ${HEADER_FILES}
 	${CPP} $<
 
 vgsx.o: ${CORE_PATH}/vgsx.cpp ${HEADER_FILES}

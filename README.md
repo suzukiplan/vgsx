@@ -945,6 +945,8 @@ In means a read by the program; Out means a write. `o` indicates a supported ope
 | 0xE02114 |  o  |  -  | [Gamepad: Get Button ID of Start button](#0xe021xxio---gamepad-types) |
 | 0xE02118 |  -  |  o  | [Gamepad: Get Button Name String (Button ID)](#0xe021xxio---gamepad-types) |
 | 0xE0211C |  -  |  o  | [Gamepad: Get Button Name String (RAM address)](#0xe021xxio---gamepad-types) |
+| 0xE02200 |  o  |  o  | [PC keyboard mode](#pc-keyboard) |
+| 0xE02204 |  o  |  o  | [PC keyboard snapshot](#pc-keyboard) |
 | 0xE03000 |  -  |  o  | [SaveData: Address](#0xe030xxio---savedata) |
 | 0xE03004 |  o  |  o  | [SaveData: Execute Save(out) or Load(in)](#0xe030xxio---savedata) |
 | 0xE03008 |  o  |  -  | [SaveData: Check Size](#0xe030xxio---savedata) |
@@ -1298,6 +1300,12 @@ VGS_OUT_KEY_BUTTON_ID = 14;
 VGS_OUT_KEY_BUTTON_NAME = (uint32_t)buf;
 // buf will be "OPTIONS\0"
 ```
+
+### PC keyboard
+
+Call `vgs_keyboard_enabled(ON)` to route keyboard input to the PC keyboard interface. The default is OFF. Read the current mode at `0xE02200`. While enabled, keyboard gamepad emulation and SDL keyboard shortcuts are suspended.
+
+`vgs_keyboard_read((uint32_t)buffer)` writes 256 bytes to guest RAM. Each `VGSK` index contains 1 for a held key or 0 otherwise. Writing the destination to `0xE02204` takes the snapshot. Reading the same register returns 0 on success or 1 if the mode is disabled or the buffer falls outside RAM.
 
 ### 0xE030xx[io] - SaveData
 

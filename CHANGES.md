@@ -2,7 +2,8 @@
 
 ## Version 1.13.0
 
-- Core: YM2612 Register write interface
+- YM2612 Register write interface
+- Support PC Keyboard
 
 ## Version 1.12.0
 
