@@ -1567,6 +1567,47 @@ static int test_bgm(const char* apiElf)
     return 0;
 }
 
+static int test_midi()
+{
+    auto read = [] { return vgsx.inPort(VGS_ADDR_MIDI_DATA); };
+    auto check = [] { return vgsx.inPort(VGS_ADDR_MIDI_CHECK); };
+    auto send = [](std::initializer_list<uint8_t> bytes) {
+        vgsx.midi.receive(bytes.begin(), bytes.size());
+    };
+    send({0x90, 60, 1});
+    if (check() || read()) return fail("disconnected MIDI input");
+    vgsx.midi.setConnected(true);
+    send({0x92, 60});
+    send({0xF8, 100, 60, 0, 0x80, 0, 0, 0xAF, 64, 12, 0xB1, 7, 100,
+          0xC0, 0, 127, 0xD3, 5, 0xE0, 0, 0, 0, 64, 127, 127,
+          0xF0, 1, 0xF8, 2, 0xF7, 3, 0xF2, 1, 2});
+    if (check() != 1) return fail("MIDI check");
+    for (uint32_t expected : {0x9200643Cu, 0x8200003Cu, 0x80000000u, 0xEF000C40u,
+                              0xA1000764u, 0xC0000000u, 0xC000007Fu, 0xD3000005u,
+                              0xB000E000u, 0xB0000000u, 0xB0001FFFu, 0u})
+        if (read() != expected) return fail("MIDI event encoding or order");
+    for (int i = 0; i < 2048; ++i) send({0x90, 60, 1});
+    if (read() != 0x9000013Cu) return fail("MIDI full FIFO capacity");
+    send({61, 1, 62, 1});
+    for (unsigned ch = 0; ch < 16; ++ch)
+        if (read() != (0xA0007800u | ch << 24)) return fail("MIDI overflow recovery");
+    if (read() != 0x9000013Eu || read()) return fail("MIDI overflow triggering event");
+    send({60, 2});
+    vgsx.outPort(VGS_ADDR_MIDI_DATA, 123);
+    if (read() || !check()) return fail("MIDI clear");
+    send({60, 2, 61});
+    vgsx.midi.setConnected(false);
+    if (read() || check()) return fail("MIDI disconnect");
+    vgsx.midi.setConnected(true);
+    send({2});
+    if (read()) return fail("MIDI stale running status on reconnect");
+    send({0x90, 60, 2});
+    vgsx.reset();
+    if (read() || !check()) return fail("MIDI reset");
+    vgsx.midi.setConnected(false);
+    return 0;
+}
+
 static int test_keyboard()
 {
     constexpr uint32_t lastBuffer = 0xFFFF00;
@@ -1601,6 +1642,7 @@ int main(int argc, char** argv)
 {
     vgsx.disableBootBios();
 
+    if (int rc = test_midi(); rc) return rc;
     if (int rc = test_keyboard(); rc) return rc;
     if (int rc = test_readme_vdp_register_doc(); rc) return rc;
     if (int rc = test_frame_pacer(); rc) return rc;

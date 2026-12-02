@@ -947,6 +947,8 @@ In means a read by the program; Out means a write. `o` indicates a supported ope
 | 0xE0211C |  -  |  o  | [Gamepad: Get Button Name String (RAM address)](#0xe021xxio---gamepad-types) |
 | 0xE02200 |  o  |  o  | [PC keyboard mode](#pc-keyboard) |
 | 0xE02204 |  o  |  o  | [PC keyboard snapshot](#pc-keyboard) |
+| 0xE02300 |  o  |  -  | [MIDI connection status](#midi-input) |
+| 0xE02304 |  o  |  o  | [Read MIDI event / clear queue](#midi-input) |
 | 0xE03000 |  -  |  o  | [SaveData: Address](#0xe030xxio---savedata) |
 | 0xE03004 |  o  |  o  | [SaveData: Execute Save(out) or Load(in)](#0xe030xxio---savedata) |
 | 0xE03008 |  o  |  -  | [SaveData: Check Size](#0xe030xxio---savedata) |
@@ -1306,6 +1308,31 @@ VGS_OUT_KEY_BUTTON_NAME = (uint32_t)buf;
 Call `vgs_keyboard_enabled(ON)` to route keyboard input to the PC keyboard interface. The default is OFF. Read the current mode at `0xE02200`. While enabled, keyboard gamepad emulation and SDL keyboard shortcuts are suspended.
 
 `vgs_keyboard_read((uint32_t)buffer)` writes 256 bytes to guest RAM. Each `VGSK` index contains 1 for a held key or 0 otherwise. Writing the destination to `0xE02204` takes the snapshot. Reading the same register returns 0 on success or 1 if the mode is disabled or the buffer falls outside RAM.
+
+### MIDI input
+
+The SDL2 emulator opens the first available hardware MIDI input port using CoreMIDI on macOS or an ALSA RawMIDI device on Linux. It keeps that port until disconnection and detects devices plugged in after startup.
+
+- `int vgs_midi_check(void)` returns 1 when the port is ready, or 0 when disconnected or unsupported.
+- `uint32_t vgs_midi_read(void)` dequeues the oldest event. An empty queue or disconnected port returns 0 immediately.
+- `void vgs_midi_clear(void)` discards all unread events. It preserves the connection and currently sounding notes. At the MMIO level, write any 32-bit value to `0xE02304`.
+
+Access the registers as 32-bit words. Each event has bit 31 set and carries its channel (0–15) in bits 27–24. Unused bits are zero.
+
+| Type (bits 30–28) | Event | Bits 15–8 | Bits 7–0 |
+|---|---|---|---|
+| 000 | Note Off | velocity | note |
+| 001 | Note On | velocity | note |
+| 010 | Control Change | control | value |
+| 011 | Pitch Wheel | signed pitch (high byte) | signed pitch (low byte) |
+| 100 | Program Change | 0 | program |
+| 101 | Channel Pressure (aftertouch) | 0 | value |
+| 110 | Polyphonic Key Pressure (polytouch) | value | note |
+| 111 | Reserved | — | — |
+
+Data values other than pitch range from 0 to 127. Pitch occupies bits 15–0 in two’s complement, ranging from −8192 to +8191 with 0 at center. Note On with zero velocity is delivered as Note Off with zero velocity. System messages, including SysEx, are skipped.
+
+The 8 KiB FIFO holds 2,048 events. If a new event arrives while full, the emulator discards the backlog, queues All Sound Off (CC 120, value 0) for channels 0 through 15 in order, then queues the new event. Reset and disconnection clear the FIFO. ROMs should silence active notes when they detect disconnection.
 
 ### 0xE030xx[io] - SaveData
 

@@ -12,6 +12,7 @@
 #include <cstring>
 #include <vector>
 #include "vgsx.h"
+#include "midi_host.hpp"
 #include "../../lib/vgs_keycodes.h"
 #include "../../src/crt_helper.hpp"
 
@@ -695,7 +696,9 @@ int main(int argc, char* argv[])
     using FramePacer = frame_timing::FramePacer;
     using FrameClock = FramePacer::Clock;
     FramePacer framePacer(FrameClock::now());
+    MidiHost midiHost(vgsx.midi);
     while (!quit && !vgsx.isExit()) {
+        midiHost.poll();
         loopCount++;
         const auto start = FrameClock::now();
         auto eventsEnd = start, audioLockEnd = start, inputEnd = start, tickEnd = start;

@@ -31,6 +31,7 @@
 #include <functional>
 #include <utility>
 #include "vdp.hpp"
+#include "midi_input.hpp"
 
 class VGSX
 {
@@ -174,6 +175,7 @@ class VGSX
         E, // Error
     };
 
+    MidiInput midi;
     VDP vdp;
     void* vgmdrv;
 

@@ -949,6 +949,7 @@ void VGSX::reset(void)
     this->saveImplicit();
     this->implicitSave = {};
     this->implicitSaveEnabled = false;
+    midi.clear();
     this->keyboard = {};
     this->keyboard.readStatus = 1;
     this->ctx.save = {};
@@ -1167,6 +1168,8 @@ uint32_t VGSX::inPort(uint32_t address)
         case VGS_ADDR_VGM_POSITION: return ((VgmDriver*)this->vgmdrv)->getPositionSamples();
         case VGS_ADDR_SFX_MASTER: return this->ctx.sfxMasterVolume;
 
+        case VGS_ADDR_MIDI_CHECK: return midi.isConnected();
+        case VGS_ADDR_MIDI_DATA: return midi.read();
         case VGS_ADDR_KEYBOARD_MODE: return keyboard.enabled;
         case VGS_ADDR_KEYBOARD_READ: return keyboard.readStatus;
         case VGS_ADDR_KEY_UP: return this->key.up | (!keyboard.enabled && keyboardPad.up);
@@ -1523,6 +1526,7 @@ void VGSX::outPort(uint32_t address, uint32_t value)
             return;
         }
 
+        case VGS_ADDR_MIDI_DATA: midi.clear(); return;
         case VGS_ADDR_KEYBOARD_MODE:
             keyboard.enabled = value != 0;
             return;
