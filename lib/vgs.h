@@ -30,6 +30,8 @@
 #include "vgs_ctype.h"
 #include "vgs_io.h"
 #include "vgs_key.h"
+#include "vgs_keyboard.h"
+#include "vgs_midi.h"
 #include "vgs_mouse.h"
 #include "vgs_math.h"
 #include "vgs_save.h"

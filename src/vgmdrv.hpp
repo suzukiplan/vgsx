@@ -158,7 +158,8 @@ class VgmDriver : public ymfm::ymfm_interface
     // cannot tear, including at loop boundaries.
     std::atomic<uint32_t> positionSamples{0};
     emulated_time output_step;
-    std::map<ChipType, uint32_t> clocks;
+    std::vector<uint32_t> directWrites;
+    bool directActive;
     int channels;
     float postAmp;
     bool dcCutEnabled;
@@ -426,7 +427,9 @@ class VgmDriver : public ymfm::ymfm_interface
     {
         memset(&this->vgm, 0, sizeof(this->vgm));
         this->positionSamples.store(0, std::memory_order_relaxed);
-        this->clocks.clear();
+        vgm.step = 0x100000000ull / this->ym2612.sample_rate(7670454);
+        directWrites.clear();
+        directActive = false;
         this->ym2612.reset();
         this->ym2612_queue.clear();
         this->ym2612_frequency_low.fill(0);
@@ -456,9 +459,6 @@ class VgmDriver : public ymfm::ymfm_interface
             return false;
         }
 
-        vgm.data = data;
-        vgm.size = size;
-
         bool detect_unsupported = false;
         bool detect_supported = false;
         for (int i = 0x2C; i < 0xE8; i += 4) {
@@ -472,9 +472,9 @@ class VgmDriver : public ymfm::ymfm_interface
                     auto type = getChipType(it->second);
                     if (type != ChipType::Unsupported) {
                         strcat(msg, "<supported>");
-                        this->clocks[type] = clocks;
                         switch (type) {
                             case ChipType::YM2612:
+                                if (!this->ym2612.sample_rate(clocks)) return false;
                                 vgm.step = 0x100000000ull / this->ym2612.sample_rate(clocks);
                                 break;
                             case ChipType::Unsupported: break;
@@ -497,6 +497,8 @@ class VgmDriver : public ymfm::ymfm_interface
             return false;
         }
 
+        vgm.data = data;
+        vgm.size = size;
         memcpy(&vgm.cursor, &data[0x34], 4);
         vgm.cursor += 0x34;
         memcpy(&vgm.loopOffset, &data[0x1C], 4);
@@ -504,60 +506,46 @@ class VgmDriver : public ymfm::ymfm_interface
         return true;
     }
 
+    void queueDirectWrite(uint32_t value)
+    {
+        if (value > 0x1ffff) return;
+        directWrites.push_back(value);
+        directActive = true;
+    }
+
     void render(int16_t* buf, int samples)
     {
-        if (!vgm.data) {
+        if ((!vgm.data || vgm.end) && !directActive) {
             memset(buf, 0, samples * 2);
             return;
         }
         int cursor = 0;
         while (cursor < samples) {
-            if (vgm.wait < 1) {
+            if (vgm.data && !vgm.end && vgm.wait < 1) {
                 this->execute();
             }
             // Count consumed VGM wait units, never the wait read ahead by execute().
             // Keep the existing wait and synthesis scheduling unchanged.
             if (!vgm.end && vgm.wait > 0) {
+                vgm.wait--;
                 if (vgm.positionSamples != UINT32_MAX) {
                     vgm.positionSamples++;
                 }
                 this->positionSamples.store(vgm.positionSamples, std::memory_order_relaxed);
             }
-            vgm.wait--;
             int32_t mixed[2] = {0, 0};
-            for (auto it = this->clocks.begin(); it != this->clocks.end(); it++) {
-                switch (it->first) {
-                    case ChipType::YM2612: {
-                        uint32_t addr1 = 0xffff, addr2 = 0xffff;
-                        uint32_t reg = 0;
-                        uint8_t data1 = 0, data2 = 0;
-
-                        // see if there is data to be written; if so, extract it and dequeue
-                        if (!ym2612_queue.empty()) {
-                            auto front = ym2612_queue.front();
-                            reg = front.first;
-                            addr1 = 0 + 2 * ((front.first >> 8) & 3);
-                            data1 = front.first & 0xff;
-                            addr2 = addr1 + 1;
-                            data2 = front.second;
-                            ym2612_queue.erase(ym2612_queue.begin());
-                        }
-
-                        // write to the chip
-                        if (addr1 != 0xffff) {
-                            ym2612.write(addr1, data1);
-                            ym2612.write(addr2, data2);
-                            this->updateYm2612Frequency(reg, data2);
-                        }
-
-                        this->sampleYm2612At(vgm.output_start, mixed);
-                        vgm.output_start += output_step;
-                        break;
-                    }
-                    case ChipType::Unsupported:
-                        break;
-                }
+            // Keep the VGM player's existing one-write-per-sample timing.
+            if (!ym2612_queue.empty()) {
+                const auto command = ym2612_queue.front();
+                writeYm2612(command.first, command.second);
+                ym2612_queue.erase(ym2612_queue.begin());
             }
+            for (uint32_t command : directWrites) {
+                writeYm2612(command >> 8, static_cast<uint8_t>(command));
+            }
+            directWrites.clear();
+            this->sampleYm2612At(vgm.output_start, mixed);
+            vgm.output_start += output_step;
 
             int16_t left = this->postProcessSample(0, mixed[0]);
             int16_t right = this->postProcessSample(1, mixed[1]);
@@ -575,9 +563,12 @@ class VgmDriver : public ymfm::ymfm_interface
     // Explicit stop (including completed fadeout), unlike natural VGM end.
     inline void setEnded()
     {
-        this->vgm.end = true;
-        this->vgm.positionSamples = 0;
-        this->positionSamples.store(0, std::memory_order_relaxed);
+        const auto mute = ym2612_mute;
+        reset();
+        for (int ch = 0; ch < YM2612ChannelCount; ch++) {
+            setMute(ChipType::YM2612, ch, mute[ch]);
+        }
+        vgm.end = true;
     }
     uint32_t getPositionSamples() const { return this->positionSamples.load(std::memory_order_relaxed); }
 
@@ -793,6 +784,14 @@ class VgmDriver : public ymfm::ymfm_interface
             value = 32767.0f;
         }
         return static_cast<int16_t>(std::lround(value));
+    }
+
+    void writeYm2612(uint32_t reg, uint8_t data)
+    {
+        const uint32_t port = (reg >> 8) * 2;
+        ym2612.write(port, reg & 0xff);
+        ym2612.write(port + 1, data);
+        updateYm2612Frequency(reg, data);
     }
 
     void updateYm2612Frequency(uint32_t reg, uint8_t data)

@@ -19,15 +19,19 @@ HEADER_FILES += ${CORE_PATH}/*.hpp
 HEADER_FILES += ../common/*.h
 HEADER_FILES += ../common/*.hpp
 
+ifeq ($(shell uname -s),Darwin)
+MIDI_LIBS = -framework CoreMIDI -framework CoreFoundation
+endif
+
 all: vgsx
 
 clean:
 	rm -f ${OBJECTS}
 
 vgsx: ${OBJECTS}
-	g++ -o $@ ${OBJECTS} `sdl2-config --libs`
+	g++ -o $@ ${OBJECTS} `sdl2-config --libs` $(MIDI_LIBS)
 
-main.o: main.cpp ${HEADER_FILES}
+main.o: main.cpp midi_host.hpp ../../lib/vgs_keycodes.h ${HEADER_FILES}
 	${CPP} $<
 
 vgsx.o: ${CORE_PATH}/vgsx.cpp ${HEADER_FILES}

@@ -1,5 +1,11 @@
 # Changes
 
+## Version 1.13.0
+
+- YM2612 Register write interface
+- Support PC Keyboard
+- Support MIDI Keyboard
+
 ## Version 1.12.0
 
 - Core+Standard Library: Added atomic BGM song position at `0xE0100C`, `vgs_bgm_position_samples()` (44,100Hz units), and `vgs_bgm_position_seconds()` (double); position follows consumed waits and loop rewinds, and holds at natural end. Added explicit stop (`0xE01004 = 3`, `vgs_bgm_stop()`).

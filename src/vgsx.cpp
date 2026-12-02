@@ -453,6 +453,7 @@ extern "C" uint32_t m68k_read_memory_8(uint32_t address)
     } else if (0xF00000 <= address) {
         return vgsx.ctx.ram[address & 0xFFFFF];
     }
+    if (address >= VGS_ADDR_YM2612_WRITE && address < VGS_ADDR_YM2612_WRITE + 4) return 0;
     return 0xFF;
 }
 
@@ -948,6 +949,9 @@ void VGSX::reset(void)
     this->saveImplicit();
     this->implicitSave = {};
     this->implicitSaveEnabled = false;
+    midi.clear();
+    this->keyboard = {};
+    this->keyboard.readStatus = 1;
     this->ctx.save = {};
     constexpr uint32_t RAM_BASE = 0xF00000;
     const uint32_t ramSize = static_cast<uint32_t>(sizeof(this->ctx.ram));
@@ -1083,7 +1087,7 @@ void VGSX::tickSound(int16_t* buf, int samples)
 {
     memset(buf, 0, samples * 2);
     auto helper = (VgmDriver*)this->vgmdrv;
-    if (!helper->isEnded() && !this->ctx.vgmPause) {
+    if (!this->ctx.vgmPause) {
         helper->render(buf, samples);
     }
     if (this->ctx.vgmMasterVolume < VGS_MASTER_VOLUME_MAX - 1) {
@@ -1104,6 +1108,8 @@ void VGSX::tickSound(int16_t* buf, int samples)
         this->ctx.vgmFadeout++;
         if (FADEOUT_FRAMES <= this->ctx.vgmFadeout) {
             helper->setEnded();
+            this->ctx.vgmFadeout = 0;
+            this->ctx.vgmPause = false;
         }
     }
     for (int i = 0; i < 0x100; i++) {
@@ -1162,15 +1168,19 @@ uint32_t VGSX::inPort(uint32_t address)
         case VGS_ADDR_VGM_POSITION: return ((VgmDriver*)this->vgmdrv)->getPositionSamples();
         case VGS_ADDR_SFX_MASTER: return this->ctx.sfxMasterVolume;
 
-        case VGS_ADDR_KEY_UP: return this->key.up;
-        case VGS_ADDR_KEY_DOWN: return this->key.down;
-        case VGS_ADDR_KEY_LEFT: return this->key.left;
-        case VGS_ADDR_KEY_RIGHT: return this->key.right;
-        case VGS_ADDR_KEY_A: return this->key.a;
-        case VGS_ADDR_KEY_B: return this->key.b;
-        case VGS_ADDR_KEY_X: return this->key.x;
-        case VGS_ADDR_KEY_Y: return this->key.y;
-        case VGS_ADDR_KEY_START: return this->key.start;
+        case VGS_ADDR_MIDI_CHECK: return midi.isConnected();
+        case VGS_ADDR_MIDI_DATA: return midi.read();
+        case VGS_ADDR_KEYBOARD_MODE: return keyboard.enabled;
+        case VGS_ADDR_KEYBOARD_READ: return keyboard.readStatus;
+        case VGS_ADDR_KEY_UP: return this->key.up | (!keyboard.enabled && keyboardPad.up);
+        case VGS_ADDR_KEY_DOWN: return this->key.down | (!keyboard.enabled && keyboardPad.down);
+        case VGS_ADDR_KEY_LEFT: return this->key.left | (!keyboard.enabled && keyboardPad.left);
+        case VGS_ADDR_KEY_RIGHT: return this->key.right | (!keyboard.enabled && keyboardPad.right);
+        case VGS_ADDR_KEY_A: return this->key.a | (!keyboard.enabled && keyboardPad.a);
+        case VGS_ADDR_KEY_B: return this->key.b | (!keyboard.enabled && keyboardPad.b);
+        case VGS_ADDR_KEY_X: return this->key.x | (!keyboard.enabled && keyboardPad.x);
+        case VGS_ADDR_KEY_Y: return this->key.y | (!keyboard.enabled && keyboardPad.y);
+        case VGS_ADDR_KEY_START: return this->key.start | (!keyboard.enabled && keyboardPad.start);
         case VGS_ADDR_SW_PUSH0: return this->key.sw_push[0];
         case VGS_ADDR_SW_PUSH1: return this->key.sw_push[1];
         case VGS_ADDR_SW_PUSH2: return this->key.sw_push[2];
@@ -1313,6 +1323,7 @@ uint32_t VGSX::inPort(uint32_t address)
         case VGS_ADDR_MOUSE_RIGHT_CLICK: return this->ctx.mouse.right.click ? 1 : 0;
         case VGS_ADDR_MOUSE_RIGHT_CLICK_X: return this->ctx.mouse.right.pushStartX;
         case VGS_ADDR_MOUSE_RIGHT_CLICK_Y: return this->ctx.mouse.right.pushStartY;
+        case VGS_ADDR_YM2612_WRITE: return 0;
         case VGS_ADDR_YM2612_FREQ0: return ((VgmDriver*)this->vgmdrv)->getFrequency(ChipType::YM2612, 0);
         case VGS_ADDR_YM2612_FREQ1: return ((VgmDriver*)this->vgmdrv)->getFrequency(ChipType::YM2612, 1);
         case VGS_ADDR_YM2612_FREQ2: return ((VgmDriver*)this->vgmdrv)->getFrequency(ChipType::YM2612, 2);
@@ -1392,6 +1403,9 @@ void VGSX::outPort(uint32_t address, uint32_t value)
             }
             return;
 
+        case VGS_ADDR_YM2612_WRITE:
+            ((VgmDriver*)this->vgmdrv)->queueDirectWrite(value);
+            return;
         case VGS_ADDR_VGM_PLAY: // Play VGM
             value &= 0xFFFF;
             if (this->ctx.vgmData[value].data) {
@@ -1407,6 +1421,7 @@ void VGSX::outPort(uint32_t address, uint32_t value)
         case VGS_ADDR_VGM_PLAY_OPT:
             switch (value) {
                 case VGS_VGM_OPT_STOP:
+                    this->ctx.vgmPause = false;
                     ((VgmDriver*)this->vgmdrv)->setEnded();
                     this->ctx.vgmFadeout = 0;
                     break;
@@ -1511,6 +1526,17 @@ void VGSX::outPort(uint32_t address, uint32_t value)
             return;
         }
 
+        case VGS_ADDR_MIDI_DATA: midi.clear(); return;
+        case VGS_ADDR_KEYBOARD_MODE:
+            keyboard.enabled = value != 0;
+            return;
+        case VGS_ADDR_KEYBOARD_READ:
+            keyboard.readStatus = 1;
+            if (keyboard.enabled && value >= RAM_BASE && value <= RAM_LIMIT - sizeof(keyboard.state)) {
+                memcpy(&ctx.ram[value - RAM_BASE], keyboard.state, sizeof(keyboard.state));
+                keyboard.readStatus = 0;
+            }
+            return;
         case VGS_ADDR_KEY_TYPE:
             switch (value) {
                 case VGS_KEY_ID_KEYBOARD: this->gamepadType = GamepadType::Keyboard; return;

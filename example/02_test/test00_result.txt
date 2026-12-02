@@ -1,12 +1,12 @@
 [info] M68K_REG_PC = 0x001C36
-[info] .program:LOAD offset=8192, va=0x000000, pa=0x000000, fs=11918, ms=11918, flg=5
-[info] .program:LOAD offset=24576, va=0xF00000, pa=0x002E8E, fs=20, ms=72, flg=6
+[info] .program:LOAD offset=8192, va=0x000000, pa=0x000000, fs=11958, ms=11958, flg=5
+[info] .program:LOAD offset=24576, va=0xF00000, pa=0x002EB6, fs=20, ms=72, flg=6
 [info] - RAM Segment: 0xF00000-0xF00047 (copied 20 bytes from ELF:0x6000, zeroed 52 bytes)
 Load succeed.
 Start main loop.
 [info] M68K_REG_PC = 0x001C36
-[info] .program:LOAD offset=8192, va=0x000000, pa=0x000000, fs=11918, ms=11918, flg=5
-[info] .program:LOAD offset=24576, va=0xF00000, pa=0x002E8E, fs=20, ms=72, flg=6
+[info] .program:LOAD offset=8192, va=0x000000, pa=0x000000, fs=11958, ms=11958, flg=5
+[info] .program:LOAD offset=24576, va=0xF00000, pa=0x002EB6, fs=20, ms=72, flg=6
 [info] - RAM Segment: 0xF00000-0xF00047 (copied 20 bytes from ELF:0x6000, zeroed 52 bytes)
 length of "This is test string." = 20
 vgs_strchr('t') ... test string.
@@ -499,20 +499,22 @@ call vgs_abort with exit code: 59
 [error] 0020F4 vgs_sin (16 bytes)
 [error] 002104 vgs_cos (16 bytes)
 [error] 002114 vgs_atoi (134 bytes)
-[error] 00219C vgs_save (18 bytes)
-[error] 0021AE vgs_load (16 bytes)
-[error] 0021BE vgs_save_check (8 bytes)
-[error] 0021C8 vgs_key_code (96 bytes)
-[error] 002228 vgs_button_name (26 bytes)
-[error] 002244 __do_global_ctors_aux (0 bytes)
-[error] 002266 call___do_global_ctors_aux (0 bytes)
+[error] 00219C vgs_save_implicit (10 bytes)
+[error] 0021A6 vgs_save (18 bytes)
+[error] 0021B8 vgs_load_sized (24 bytes)
+[error] 0021D0 vgs_load (22 bytes)
+[error] 0021E6 vgs_save_check (8 bytes)
+[error] 0021F0 vgs_key_code (96 bytes)
+[error] 002250 vgs_button_name (26 bytes)
+[error] 00226C __do_global_ctors_aux (0 bytes)
+[error] 00228E call___do_global_ctors_aux (0 bytes)
 [error] 100000 RAM_SIZE (0 bytes)
 [error] F00000 RAM_BASE (0 bytes)
 [error] Stack trace (FP=0xFFFF74):
 [error] #0: 0x001ADE <main+0x12EC>
 [error] #1: 0x001C40 <crt0+0xA>
-Update the peak CPU clock rate: 382972Hz per frame.
-warning: Frame rate is lagging (20930us per frame)
+Update the peak CPU clock rate: 382976Hz per frame.
+warning: Frame rate is lagging (22924us per frame)
 
 [RAM DUMP]
 F00000 00 00 00 00 FF FF FF FF - 00 00 00 00 FF FF FF FF  ................
@@ -527,7 +529,7 @@ FFFF70 00 00 00 3B 00 FF FF EC - 00 00 1A DE 00 00 00 3B  ...;...........;
 FFFF80 00 00 00 00 54 65 73 74 - 20 6F 66 20 73 74 72 63  ....Test of strc
 FFFF90 70 79 21 48 6F 67 65 20 - 68 6F 67 65 2E 00 01 01  py!Hoge hoge....
 FFFFA0 01 01 01 01 01 01 01 01 - 01 01 01 01 01 01 01 01  ................
-FFFFD0 01 01 01 01 00 00 00 14 - 00 00 22 E3 00 00 01 2C  .........."....,
+FFFFD0 01 01 01 01 00 00 00 14 - 00 00 23 0B 00 00 01 2C  ..........#....,
 FFFFE0 00 00 01 2C 00 00 00 50 - 00 00 00 3B 00 00 00 00  ...,...P...;....
 FFFFF0 00 00 1C 40 00 00 00 00 - 00 00 00 00 FF FF FF FF  ...@............
 

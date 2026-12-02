@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -1399,6 +1400,64 @@ static int test_implicit_save()
     return 0;
 }
 
+static int test_direct_fm()
+{
+    vgsx.reset();
+    auto write = [](uint32_t reg, uint8_t value) {
+        vgsx.outPort(VGS_ADDR_YM2612_WRITE, (reg << 8) | value);
+    };
+    auto generate = [](int frames) {
+        std::vector<int16_t> pcm(frames * 2);
+        vgsx.tickSound(pcm.data(), pcm.size());
+        return pcm;
+    };
+    auto note = [&]() {
+        write(0xb0, 7);
+        write(0xb4, 0xc0);
+        for (int offset : {0, 4, 8, 12}) {
+            write(0x30 + offset, 1);
+            write(0x40 + offset, 0x18);
+            write(0x50 + offset, 0x1f);
+            write(0x80 + offset, 0x0f);
+        }
+        write(0xa4, 0x22);
+        write(0xa0, 0x69);
+        write(0x28, 0xf0);
+    };
+    note();
+    auto pcm = generate(256);
+    if (*std::max_element(pcm.begin(), pcm.end()) == *std::min_element(pcm.begin(), pcm.end()) ||
+        vgsx.inPort(VGS_ADDR_YM2612_FREQ0) != 0x2269 || vgsx.inPort(VGS_ADDR_VGM_POSITION)) {
+        return fail("standalone FM note");
+    }
+    auto song = makeVgm({0x52, 0xa0, 0x11, 0x53, 0xa0, 0x44, 0x61, 4, 0, 0x66}, 3);
+    if (!vgsx.loadVgm(0, song.data(), song.size())) return fail("direct FM fixture");
+    vgsx.outPort(VGS_ADDR_VGM_PLAY, 0);
+    if (vgsx.inPort(VGS_ADDR_YM2612_FREQ0)) return fail("play clears direct FM state");
+    note();
+    generate(1);
+    if (vgsx.inPort(VGS_ADDR_YM2612_FREQ0) != 0x2269) return fail("direct write follows VGM");
+    generate(4);
+    if (vgsx.inPort(VGS_ADDR_YM2612_FREQ0) != 0x2269 ||
+        vgsx.inPort(VGS_ADDR_YM2612_FREQ3) != 0x44 ||
+        vgsx.inPort(VGS_ADDR_VGM_POSITION) != 1) return fail("shared FM across VGM loop");
+    for (auto stop : {VGS_VGM_OPT_STOP, VGS_VGM_OPT_FADEOUT}) {
+        vgsx.outPort(VGS_ADDR_VGM_PLAY_OPT, VGS_VGM_OPT_PAUSE);
+        write(0xa1, 0x77);
+        generate(1);
+        if (vgsx.inPort(VGS_ADDR_YM2612_FREQ1)) return fail("paused direct write");
+        vgsx.outPort(VGS_ADDR_VGM_PLAY_OPT, stop);
+        for (int i = 0; i < 100; i++) generate(1);
+        if (vgsx.inPort(VGS_ADDR_YM2612_FREQ0) || vgsx.inPort(VGS_ADDR_YM2612_FREQ1)) {
+            return fail("stop clears FM state and pending writes");
+        }
+        note();
+        generate(1);
+        if (vgsx.inPort(VGS_ADDR_YM2612_FREQ0) != 0x2269) return fail("direct FM after stop");
+    }
+    return 0;
+}
+
 static int test_bgm(const char* apiElf)
 {
     auto first = makeVgm({0x61, 0x10, 0x27, 0x66}); // 10,000 samples
@@ -1497,9 +1556,85 @@ static int test_bgm(const char* apiElf)
         vgsx.ctx.ram[0x1023] = 1;
         vgsx.tick();
         if (position() != 0) return fail("MC68030 stop API");
+        vgsx.ctx.ram[0x1023] = 4;
+        vgsx.tick();
+        generate(1);
+        if (ram32(0x1014) || vgsx.inPort(VGS_ADDR_YM2612_FREQ3) != 0x37 ||
+            vgsx.inPort(VGS_ADDR_YM2612_FREQ0) || position()) return fail("MC68030 direct FM access");
     }
     vgsx.reset();
     if (position() != 0) return fail("BGM system reset position");
+    return 0;
+}
+
+static int test_midi()
+{
+    auto read = [] { return vgsx.inPort(VGS_ADDR_MIDI_DATA); };
+    auto check = [] { return vgsx.inPort(VGS_ADDR_MIDI_CHECK); };
+    auto send = [](std::initializer_list<uint8_t> bytes) {
+        vgsx.midi.receive(bytes.begin(), bytes.size());
+    };
+    send({0x90, 60, 1});
+    if (check() || read()) return fail("disconnected MIDI input");
+    vgsx.midi.setConnected(true);
+    send({0x92, 60});
+    send({0xF8, 100, 60, 0, 0x80, 0, 0, 0xAF, 64, 12, 0xB1, 7, 100,
+          0xC0, 0, 127, 0xD3, 5, 0xE0, 0, 0, 0, 64, 127, 127,
+          0xF0, 1, 0xF8, 2, 0xF7, 3, 0xF2, 1, 2});
+    if (check() != 1) return fail("MIDI check");
+    for (uint32_t expected : {0x9200643Cu, 0x8200003Cu, 0x80000000u, 0xEF000C40u,
+                              0xA1000764u, 0xC0000000u, 0xC000007Fu, 0xD3000005u,
+                              0xB000E000u, 0xB0000000u, 0xB0001FFFu, 0u})
+        if (read() != expected) return fail("MIDI event encoding or order");
+    for (int i = 0; i < 2048; ++i) send({0x90, 60, 1});
+    if (read() != 0x9000013Cu) return fail("MIDI full FIFO capacity");
+    send({61, 1, 62, 1});
+    for (unsigned ch = 0; ch < 16; ++ch)
+        if (read() != (0xA0007800u | ch << 24)) return fail("MIDI overflow recovery");
+    if (read() != 0x9000013Eu || read()) return fail("MIDI overflow triggering event");
+    send({60, 2});
+    vgsx.outPort(VGS_ADDR_MIDI_DATA, 123);
+    if (read() || !check()) return fail("MIDI clear");
+    send({60, 2, 61});
+    vgsx.midi.setConnected(false);
+    if (read() || check()) return fail("MIDI disconnect");
+    vgsx.midi.setConnected(true);
+    send({2});
+    if (read()) return fail("MIDI stale running status on reconnect");
+    send({0x90, 60, 2});
+    vgsx.reset();
+    if (read() || !check()) return fail("MIDI reset");
+    vgsx.midi.setConnected(false);
+    return 0;
+}
+
+static int test_keyboard()
+{
+    constexpr uint32_t lastBuffer = 0xFFFF00;
+    vgsx.reset();
+    if (vgsx.inPort(VGS_ADDR_KEYBOARD_MODE)) return fail("keyboard reset mode");
+    auto read = [](uint32_t addr) {
+        vgsx.outPort(VGS_ADDR_KEYBOARD_READ, addr);
+        return vgsx.inPort(VGS_ADDR_KEYBOARD_READ);
+    };
+    if (!read(lastBuffer)) return fail("disabled keyboard read");
+    vgsx.keyboardPad.a = 1;
+    vgsx.outPort(VGS_ADDR_KEYBOARD_MODE, 1);
+    if (!vgsx.inPort(VGS_ADDR_KEYBOARD_MODE) || vgsx.inPort(VGS_ADDR_KEY_A))
+        return fail("keyboard mode routing");
+    vgsx.key.a = 1;
+    if (!vgsx.inPort(VGS_ADDR_KEY_A)) return fail("independent gamepad input");
+    vgsx.key.a = 0;
+    vgsx.keyboard.state[10] = 1;
+    if (read(lastBuffer) || memcmp(&vgsx.ctx.ram[0xFFF00], vgsx.keyboard.state, 256))
+        return fail("keyboard snapshot at RAM limit");
+    vgsx.keyboard.state[10] = 0;
+    if (!read(lastBuffer + 1) || !read(0xEFFFFF) || !read(0xFFFFFFFF) ||
+        vgsx.ctx.ram[0xFFF0A] != 1) return fail("keyboard invalid destination");
+    if (read(lastBuffer) || vgsx.ctx.ram[0xFFF0A]) return fail("keyboard release");
+    vgsx.outPort(VGS_ADDR_KEYBOARD_MODE, 0);
+    if (!vgsx.inPort(VGS_ADDR_KEY_A)) return fail("restore keyboard gamepad");
+    vgsx.keyboardPad.a = 0;
     return 0;
 }
 
@@ -1507,6 +1642,8 @@ int main(int argc, char** argv)
 {
     vgsx.disableBootBios();
 
+    if (int rc = test_midi(); rc) return rc;
+    if (int rc = test_keyboard(); rc) return rc;
     if (int rc = test_readme_vdp_register_doc(); rc) return rc;
     if (int rc = test_frame_pacer(); rc) return rc;
     if (int rc = test_native_display_upload(); rc) return rc;
@@ -1534,6 +1671,7 @@ int main(int argc, char** argv)
     if (int rc = test_palette_1024_addressing_and_rendering(vgsx); rc) return rc;
 
     if (int rc = test_implicit_save(); rc) return rc;
+    if (int rc = test_direct_fm(); rc) return rc;
     if (int rc = test_bgm(argc > 1 ? argv[1] : nullptr); rc) return rc;
 
     std::fprintf(stderr, "OK\n");
