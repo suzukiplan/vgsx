@@ -881,6 +881,8 @@ In はプログラムからの読み出し、Out は書き込みを表します�
 | 0xE0211C |  -  |  o  | [Gamepad: Button Name (Address)](#0xe021xxio---gamepad-types) |
 | 0xE02200 |  o  |  o  | [PC Keyboard: Mode](#0xe022xxio---pc-keyboard) |
 | 0xE02204 |  o  |  o  | [PC Keyboard: Read](#0xe022xxio---pc-keyboard) |
+| 0xE02300 |  o  |  -  | [MIDI接続状態](#midi-input) |
+| 0xE02304 |  o  |  o  | [MIDIイベントの読み出し／キューのクリア](#midi-input) |
 | 0xE03000 |  -  |  o  | [SaveData: Address](#0xe030xxio---savedata) |
 | 0xE03004 |  o  |  o  | [SaveData: Execute](#0xe030xxio---savedata) |
 | 0xE03008 |  o  |  -  | [SaveData: Size](#0xe030xxio---savedata) |
@@ -1230,6 +1232,31 @@ if (0 != vgs_keyboard_read((uint32_t)buf)) {
 注意点:
 
 - PCキーボードモードを有効にすると、キーボードによるゲームパッド入力が無効になります。
+
+### MIDI input
+
+SDL2版はmacOSではCoreMIDI、LinuxではALSAのRawMIDIデバイスを使い、開くことができた最初のハードウェア入力ポート1つを切断まで使用します。起動後の接続・抜線にも対応します。
+
+- `int vgs_midi_check(void)` は受信可能なら1、未接続または非対応環境では0を返します。
+- `uint32_t vgs_midi_read(void)` はFIFOの先頭を1件取り出します。キューが空または未接続なら即座に0を返します。
+- `void vgs_midi_clear(void)` は未読イベントをすべて破棄します。接続状態は維持し、発音中の音には影響しません。MMIOでは `0xE02304` に任意の値を32ビットで書き込みます。
+
+レジスタは32ビット単位でアクセスします。イベントはbit 31が1、bit 27–24がチャンネル（0〜15）、未使用ビットは0です。
+
+| Type (bits 30–28) | Event | Bits 15–8 | Bits 7–0 |
+|---|---|---|---|
+| 000 | Note Off | velocity | note |
+| 001 | Note On | velocity | note |
+| 010 | Control Change | control | value |
+| 011 | Pitch Wheel | signed pitch (high byte) | signed pitch (low byte) |
+| 100 | Program Change | 0 | program |
+| 101 | Channel Pressure (aftertouch) | 0 | value |
+| 110 | Polyphonic Key Pressure (polytouch) | value | note |
+| 111 | Reserved | — | — |
+
+pitch以外のデータ値は0〜127です。pitchは下位16ビットに2の補数で格納し、最小 −8192、中央 0、最大 +8191 です。velocity 0 の Note On は velocity 0 の Note Off として返します。SysExを含むシステムメッセージは読み飛ばします。
+
+FIFOは8 KiB（2,048件）です。満杯で次のイベントを受信すると未読分を破棄し、チャンネル0〜15の順で All Sound Off（CC 120、値0）を積み、その後に今回のイベントを積みます。リセット時と切断時はキューをクリアします。切断を検出したROMは発音中の音を停止してください。
 
 ### 0xE030xx[io] - SaveData
 
