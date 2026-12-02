@@ -4,6 +4,7 @@
 
 - YM2612 Register write interface
 - Support PC Keyboard
+- Support MIDI Keyboard
 
 ## Version 1.12.0
 
