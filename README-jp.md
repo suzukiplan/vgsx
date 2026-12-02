@@ -879,6 +879,10 @@ In はプログラムからの読み出し、Out は書き込みを表します�
 | 0xE02114 |  o  |  -  | [Gamepad: Button ID (Start)](#0xe021xxio---gamepad-types) |
 | 0xE02118 |  -  |  o  | [Gamepad: Button Name (ID)](#0xe021xxio---gamepad-types) |
 | 0xE0211C |  -  |  o  | [Gamepad: Button Name (Address)](#0xe021xxio---gamepad-types) |
+| 0xE02200 |  o  |  o  | [PC Keyboard: Mode](#0xe022xxio---pc-keyboard) |
+| 0xE02204 |  o  |  o  | [PC Keyboard: Read](#0xe022xxio---pc-keyboard) |
+| 0xE02300 |  o  |  -  | [MIDI接続状態](#midi-input) |
+| 0xE02304 |  o  |  o  | [MIDIイベントの読み出し／キューのクリア](#midi-input) |
 | 0xE03000 |  -  |  o  | [SaveData: Address](#0xe030xxio---savedata) |
 | 0xE03004 |  o  |  o  | [SaveData: Execute](#0xe030xxio---savedata) |
 | 0xE03008 |  o  |  -  | [SaveData: Size](#0xe030xxio---savedata) |
@@ -936,6 +940,7 @@ In はプログラムからの読み出し、Out は書き込みを表します�
 | 0xE0620C |  o  |  o  | [YM2612: Channel 3 Mute](#0xe06xxx---ym2612) |
 | 0xE06210 |  o  |  o  | [YM2612: Channel 4 Mute](#0xe06xxx---ym2612) |
 | 0xE06214 |  o  |  o  | [YM2612: Channel 5 Mute](#0xe06xxx---ym2612) |
+| 0xE06300 |  -  |  o  | [YM2612: Register write](#0xe06xxx---ym2612) |
 | 0xE07000 |  o  |  -  | [Debug Switch](#0xe070xx---debug-switch) |
 | 0xE07004 |  o  |  -  | [Debug Switch](#0xe070xx---debug-switch) |
 | 0xE07008 |  o  |  -  | [Debug Switch](#0xe070xx---debug-switch) |
@@ -1197,6 +1202,62 @@ VGS_OUT_KEY_BUTTON_NAME = (uint32_t)buf;
 // buf には "OPTIONS\\0" が格納されます
 ```
 
+### 0xE022xx[io] - PC Keyboard
+
+PCキーボードモードを有効にすることで、PCキーボードを使用するタイプのゲームを開発することができます。
+
+- 0xE02200: 有効化・状態確認（デフォルト: 無効）
+- 0xE02204: 入力状態のアドレス設定と読み取り
+
+```c
+// 有効化
+vgs_keyboard_enabled(ON);
+
+// 読み取り
+char buf[256];
+if (0 != vgs_keyboard_read((uint32_t)buf)) {
+  // error
+} else {
+  if (buf[VGSK_A]) {
+    // Pressing A
+  }
+  if (buf[VGSK_SPACE]) {
+    // Pressing SPACE
+  }
+}
+```
+
+読み取り先には RAM 上の連続した 256 バイトが必要です。押下中のキーは 1、それ以外は 0 になります。0xE02204 からは直前の読み取り結果（成功時 0、無効モードまたはアドレス範囲外の場合 1）を取得できます。
+
+注意点:
+
+- PCキーボードモードを有効にすると、キーボードによるゲームパッド入力が無効になります。
+
+### MIDI input
+
+SDL2版はmacOSではCoreMIDI、LinuxではALSAのRawMIDIデバイスを使い、開くことができた最初のハードウェア入力ポート1つを切断まで使用します。起動後の接続・抜線にも対応します。
+
+- `int vgs_midi_check(void)` は受信可能なら1、未接続または非対応環境では0を返します。
+- `uint32_t vgs_midi_read(void)` はFIFOの先頭を1件取り出します。キューが空または未接続なら即座に0を返します。
+- `void vgs_midi_clear(void)` は未読イベントをすべて破棄します。接続状態は維持し、発音中の音には影響しません。MMIOでは `0xE02304` に任意の値を32ビットで書き込みます。
+
+レジスタは32ビット単位でアクセスします。イベントはbit 31が1、bit 27–24がチャンネル（0〜15）、未使用ビットは0です。
+
+| Type (bits 30–28) | Event | Bits 15–8 | Bits 7–0 |
+|---|---|---|---|
+| 000 | Note Off | velocity | note |
+| 001 | Note On | velocity | note |
+| 010 | Control Change | control | value |
+| 011 | Pitch Wheel | signed pitch (high byte) | signed pitch (low byte) |
+| 100 | Program Change | 0 | program |
+| 101 | Channel Pressure (aftertouch) | 0 | value |
+| 110 | Polyphonic Key Pressure (polytouch) | value | note |
+| 111 | Reserved | — | — |
+
+pitch以外のデータ値は0〜127です。pitchは下位16ビットに2の補数で格納し、最小 −8192、中央 0、最大 +8191 です。velocity 0 の Note On は velocity 0 の Note Off として返します。SysExを含むシステムメッセージは読み飛ばします。
+
+FIFOは8 KiB（2,048件）です。満杯で次のイベントを受信すると未読分を破棄し、チャンネル0〜15の順で All Sound Off（CC 120、値0）を積み、その後に今回のイベントを積みます。リセット時と切断時はキューをクリアします。切断を検出したROMは発音中の音を停止してください。
+
 ### 0xE030xx[io] - SaveData
 
 このインタフェースは、プログラムが **RAM 上のデータを永続ストレージ（`save.dat`）へ保存** したり、**過去に保存したデータを RAM に読み戻す** ことを可能にします。  
@@ -1380,6 +1441,59 @@ if (vgs_mouse_left_clicked(&x, &y)) {
 
 - 周波数値は、おおよその生の YM2612 `block/fnum` 値です。
 - 音量値は、各チャンネルの現在の出力振幅のおおよその値です。
+
+#### MC68k からの YM2612 レジスタ書き込み
+
+VGM プレイヤーと MC68k プログラムが 1 基の YM2612 を共有し、合計 6 チャンネルを演奏できる。従来の ROM はそのまま全 6 チャンネルで VGM を再生できる。直接演奏だけを使うゲームでは VGM ファイルを用意する必要はない。単独演奏時のクロックは 7,670,454 Hz、VGM 併用時は曲ヘッダーの指定値を使う。
+
+##### 書き込みインターフェース
+
+| MMIO アドレス | アクセス | ビット 31–17 | ビット 16 | ビット 15–8 | ビット 7–0 |
+| --- | --- | --- | --- | --- | --- |
+| `0xE06300` | 32 ビット書き込み | 予約（0） | ポート（0 または 1） | YM2612 レジスタ番号 | データ |
+
+MC68k の 1 回のロングワード書き込みで、宛先とデータを一緒に渡す。ポート 0 と 1 はそれぞれ VGM のコマンド `0x52` と `0x53` に対応する。読み出しは 0 を返し、バイト・ワード書き込みおよび予約ビットが立った書き込みは無視する。
+
+##### リズムゲームでの使い方
+
+ここでは演奏用の表記を ch1〜ch6 とする。既存の周波数・音量・ミュート I/O の Channel 0 が ch1 に当たる。
+
+1. BGM は ch2〜ch6 で作る。書き出した VGM の曲頭とループ部分も含め、ch1 の音色・音高・パン、および ch1 を指定するキーオン／キーオフを書き込まないようにする。
+2. ゲームは通常どおり BGM を開始し、その直後に ch1 の音色（4 オペレーターのパラメーターとアルゴリズム）を設定する。
+3. ゲームは入力の押下時に ch1 の音高を設定してキーオンし、解放時にキーオフする。譜面の判定には既存の VGM 再生位置を使える。直接書き込みによって曲の再生位置は変化しない。
+
+```c
+#include <stdint.h>
+#include "vgs_io.h"
+
+static void fm_write(unsigned port, uint8_t reg, uint8_t data)
+{
+    VGS_OUT_YM2612_WRITE =
+        ((uint32_t)(port & 1) << 16) | ((uint32_t)reg << 8) | data;
+}
+
+/* ch1 の音色設定後、キーを押したとき */
+static void note_on(void)
+{
+    fm_write(0, 0xB4, 0xC0);  /* 左右に出力 */
+    fm_write(0, 0xA4, 0x22);  /* block と F-number 上位を先に設定 */
+    fm_write(0, 0xA0, 0x69);  /* F-number 下位を書いて音高を確定 */
+    fm_write(0, 0x28, 0xF0);  /* ch1 の全オペレーターをキーオン */
+}
+
+/* キーを離したとき */
+static void note_off(void)
+{
+    fm_write(0, 0x28, 0x00);  /* ch1 をキーオフ */
+}
+```
+
+##### 共有時の動作
+
+- **書き込み順序** — MC68k の書き込みは次に生成する音声サンプルから反映し、同じサンプルに対しては VGM の命令を先に、MC68k の書き込みを発行順に適用する。同じ設定に両者が書くと後の値が有効になる。すでに生成した音声には遡って反映しない。
+- **チャンネルの分担** — チャンネルの自動予約は行わず、曲データとプログラムで分担を決める。キー制御レジスタ `0x28` は書き込み値で対象チャンネルを選ぶため、双方がそれぞれのチャンネルに使える。LFO など音源全体に作用する設定は一方が管理する。ch6 を FM に使う場合は DAC モードとの競合にも注意する。
+- **再生制御** — 曲の開始・切り替え時には音源を初期化するため、直接演奏の音色は開始後に設定する。VGM のループでは直接演奏の状態を保持する。一時停止・フェードアウト・停止は FM 出力全体に作用する。停止完了時には発音状態と未反映の書き込みをクリアし、以後の直接書き込みで単独演奏を開始できる。
+- **モニターと音量** — 既存のチャンネル別周波数・音量表示には両方の演奏を反映する。マスター音量とチャンネル別ミュートは直接演奏にも適用する。
 
 ### 0xE070xx - Debug Switch
 
