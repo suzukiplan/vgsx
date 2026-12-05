@@ -11,6 +11,9 @@
 #include "../common/display_upload.hpp"
 #include <cstring>
 #include <vector>
+#include <memory>
+#define VGSX_PLUGIN_HOST
+#include "vgsx_plugin.h"
 #include "vgsx.h"
 #include "midi_host.hpp"
 #include "../../lib/vgs_keycodes.h"
@@ -281,6 +284,7 @@ static void put_usage()
     puts("            [-c /path/to/palette.bin]");
     puts("            [-b /path/to/bgm.vgm]");
     puts("            [-s /path/to/sfx.wav]");
+    puts("            [--plugin path] (load a user I/O library)");
     puts("            [-x expected_exit_code]");
     puts("            [--profile] (print frame phase timings)");
     puts("            [--no-vsync] (disable display vertical sync)");
@@ -388,6 +392,37 @@ static void file_dump(const char* fname)
     }
 }
 
+template <typename T>
+static bool loadSymbol(void* library, const char* path, const char* name, T& function)
+{
+    function = reinterpret_cast<T>(SDL_LoadFunction(library, name));
+    if (function) return true;
+    fprintf(stderr, "Plugin '%s' missing %s: %s\n", path, name, SDL_GetError());
+    return false;
+}
+
+static bool loadPlugin(const char* path, decltype(&vgsx_plugin_frame)& frame)
+{
+    void* handle = SDL_LoadObject(path);
+    if (!handle) {
+        fprintf(stderr, "Cannot load plugin '%s': %s\n", path, SDL_GetError());
+        return false;
+    }
+    std::shared_ptr<void> library(handle, SDL_UnloadObject);
+    decltype(&vgsx_plugin_input) input;
+    decltype(&vgsx_plugin_output) output;
+    if (!loadSymbol(handle, path, "vgsx_plugin_frame", frame) ||
+        !loadSymbol(handle, path, "vgsx_plugin_input", input) ||
+        !loadSymbol(handle, path, "vgsx_plugin_output", output)) {
+        return false;
+    }
+
+    // The global core can still perform I/O in its destructor after main returns.
+    vgsx.subscribeInput([library, input](uint32_t port) { return input(port); });
+    vgsx.subscribeOutput([library, output](uint32_t port, uint32_t value) { output(port, value); });
+    return true;
+}
+
 int main(int argc, char* argv[])
 {
     crtFilter.init();
@@ -402,6 +437,7 @@ int main(int argc, char* argv[])
         }
         printf("[%s] %s\n", lv.c_str(), msg);
     });
+    const char* pluginPath = nullptr;
     const char* programPath = nullptr;
     uint16_t pindex = 0;
     uint16_t bindex = 0;
@@ -417,6 +453,15 @@ int main(int argc, char* argv[])
     vgsx.disableBootBios();
     for (int i = 1; i < argc; i++) {
         if ('-' == argv[i][0]) {
+            if (0 == strcmp(argv[i], "--plugin")) {
+                if (pluginPath || i + 1 >= argc || !argv[i + 1][0] || argv[i + 1][0] == '-') {
+                    fprintf(stderr, "--plugin requires a single library path and may only be specified once.\n");
+                    return 1;
+                }
+                pluginPath = argv[++i];
+                isFirstOption = false;
+                continue;
+            }
             if (0 == strcmp(argv[i], "--no-vsync")) {
                 enableVsync = false;
                 isFirstOption = false;
@@ -571,6 +616,9 @@ int main(int argc, char* argv[])
         put_usage();
         return 1;
     }
+
+    decltype(&vgsx_plugin_frame) pluginFrame = nullptr;
+    if (pluginPath && !loadPlugin(pluginPath, pluginFrame)) return 1;
 
     uint8_t* program;
     int programSize;
@@ -776,6 +824,7 @@ int main(int argc, char* argv[])
             inputEnd = checkpoint();
             vgsx.tick();
             pthread_mutex_unlock(&soundMutex);
+            if (pluginFrame) pluginFrame();
             tickEnd = checkpoint();
             totalClocks += vgsx.ctx.frameClocks;
             if (maxClocks < vgsx.ctx.frameClocks) {
