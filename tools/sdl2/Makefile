@@ -31,7 +31,7 @@ clean:
 vgsx: ${OBJECTS}
 	g++ -o $@ ${OBJECTS} `sdl2-config --libs` $(MIDI_LIBS)
 
-main.o: main.cpp midi_host.hpp ../../lib/vgs_keycodes.h ${HEADER_FILES}
+main.o: main.cpp vgsx_plugin.h midi_host.hpp ../../lib/vgs_keycodes.h ${HEADER_FILES}
 	${CPP} $<
 
 vgsx.o: ${CORE_PATH}/vgsx.cpp ${HEADER_FILES}
