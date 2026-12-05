@@ -1867,6 +1867,7 @@ usage: vgsx [-i]
             [-c /path/to/palette.bin]
             [-b /path/to/bgm.vgm]
             [-s /path/to/sfx.wav]
+            [--plugin path]
             [-x expected_exit_code]
             [--profile]
             [--no-vsync]
@@ -1878,6 +1879,17 @@ usage: vgsx [-i]
 - The `-g`, `-b`, and `-s` options can be specified multiple times.
 - Program file (`.elf`) or ROM file (`rom`) are automatically identified based on the header information in the file header.
 - The `-x` option is intended for use in testing environments such as CI. If the exit code specified by the user program matches the expected value, the process exits with 0; otherwise, it exits with -1. When this option is specified, SDL video and audio output is skipped.
+- Load one trusted user I/O library with `--plugin <path>`, e.g. `vgsx --plugin ./io.dylib game.rom` on macOS. Use a `.dll` on Windows or a `.so` on Linux.
+
+Include [vgsx_plugin.h](tools/sdl2/vgsx_plugin.h) in the plugin and define all three functions below. The header supplies `extern "C"` for C++, `__declspec(dllexport)` on Windows and default visibility on macOS and Linux.
+
+```c
+void vgsx_plugin_frame(void);
+uint32_t vgsx_plugin_input(uint32_t port);
+void vgsx_plugin_output(uint32_t port, uint32_t value);
+```
+
+The core handles built-in I/O. Queue requests in `output` using the unchanged port address and value. Return status or results for the addressed port in `input`. The SDL main thread calls `frame` once per executed frame immediately after `tick()` returns and the audio mutex is released. Handle file operations and dialogs here. A synchronous dialog blocks the next frame until it closes. The ROM and plugin define the ports, request and response formats, and file handling.
 
 With `--profile`, the emulator prints frame phase timings in microseconds every 120 frames and on slow frames (limited to one report per 30 frames): event handling, audio lock wait, mouse input, CPU/VDP execution, scaling/CRT filtering, texture upload, and presentation. `present` includes V-SYNC waiting; `total` excludes the frame limiter's sleep. For example:
 

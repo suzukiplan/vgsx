@@ -1788,6 +1788,7 @@ usage: vgsx [-i]
             [-c /path/to/palette.bin]
             [-b /path/to/bgm.vgm]
             [-s /path/to/sfx.wav]
+            [--plugin path]
             [-x expected_exit_code]
             [--profile]
             [--no-vsync]
@@ -1799,6 +1800,17 @@ usage: vgsx [-i]
 - `-g`、`-b`、`-s` は複数指定可能です。
 - .elf と .rom はヘッダ情報から自動判別します。
 - `-x` は CI などのテスト用途向けで、ユーザープログラムの終了コードが期待値と一致すると 0、異なると -1 を返します。指定時は SDL の映像・音声出力を抑制します。
+- `--plugin <path>` でユーザー定義 I/O 用の共有ライブラリを1つ指定できます。例は `vgsx --plugin ./io.dylib game.rom` です。Windows では `.dll`、Linux では `.so` を指定します。信頼できるライブラリのみ使用してください。
+
+プラグイン側で [vgsx_plugin.h](tools/sdl2/vgsx_plugin.h) をインクルードし、次の3関数をすべて定義してください。ヘッダーが C++ の `extern "C"` と Windows の `__declspec(dllexport)`、macOS・Linux のデフォルト可視性を指定します。
+
+```c
+void vgsx_plugin_frame(void);
+uint32_t vgsx_plugin_input(uint32_t port);
+void vgsx_plugin_output(uint32_t port, uint32_t value);
+```
+
+組み込み I/O はコアが処理します。`output` でポートアドレスと値をそのまま受け取って要求を記録し、`input` で指定ポートの状態や結果を返します。SDL メインスレッドは実行した各フレームの `tick()` から戻り、音声ロックを解放した直後に `frame` を1回呼びます。ファイル操作やダイアログはここで処理します。同期ダイアログを閉じるまで次のフレームには進みません。ポート割り当て、要求・応答形式、ファイルの扱いは ROM とプラグインで決めます。
 
 `--profile` を指定すると、120 フレームごと、およびフレームの処理時間が予算を超えた際（最大30フレームに1回）に、各処理の所要時間をマイクロ秒単位で出力します。イベント処理、音声ロック待ち、マウス入力、CPU/VDP、拡大・CRT フィルタ、テクスチャ転送、画面表示を切り分けられます。`present` は垂直同期待ちを含み、`total` はフレーム制御のスリープを含みません。
 
