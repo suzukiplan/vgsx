@@ -972,6 +972,8 @@ void VGSX::reset(void)
     this->ctx.sfxMasterVolume = VGS_MASTER_VOLUME_MAX - 1;
     this->vdp.reset();
     this->mouseReset();
+    this->ctx.vgmPause = false;
+    this->ctx.vgmFadeout = 0;
     ((VgmDriver*)this->vgmdrv)->reset();
     for (int i = 0; i < 0x100; i++) {
         this->ctx.sfxData[i].play = false;
@@ -1083,6 +1085,31 @@ void VGSX::tick(void)
     }
 }
 
+bool VGSX::playVgmFromMemory(const uint8_t* data, size_t size)
+{
+    if (!((VgmDriver*)vgmdrv)->loadMemory(data, size)) return false;
+    ctx.vgmPause = false;
+    ctx.vgmFadeout = 0;
+    return true;
+}
+
+void VGSX::stopVgm()
+{
+    ((VgmDriver*)vgmdrv)->setEnded();
+    ctx.vgmPause = false;
+    ctx.vgmFadeout = 0;
+}
+
+bool VGSX::isVgmPlaying() const
+{
+    return !ctx.vgmPause && ((VgmDriver*)vgmdrv)->isPlaying();
+}
+
+uint32_t VGSX::getVgmPositionSamples() const
+{
+    return ((VgmDriver*)vgmdrv)->getPositionSamples();
+}
+
 void VGSX::tickSound(int16_t* buf, int samples)
 {
     memset(buf, 0, samples * 2);
@@ -1165,7 +1192,7 @@ uint32_t VGSX::inPort(uint32_t address)
         case VGS_ADDR_ANGLE_COS: return vgsx_cos[this->ctx.angle.degree];
 
         case VGS_ADDR_VGM_MASTER: return this->ctx.vgmMasterVolume;
-        case VGS_ADDR_VGM_POSITION: return ((VgmDriver*)this->vgmdrv)->getPositionSamples();
+        case VGS_ADDR_VGM_POSITION: return getVgmPositionSamples();
         case VGS_ADDR_SFX_MASTER: return this->ctx.sfxMasterVolume;
 
         case VGS_ADDR_MIDI_CHECK: return midi.isConnected();
@@ -1421,9 +1448,7 @@ void VGSX::outPort(uint32_t address, uint32_t value)
         case VGS_ADDR_VGM_PLAY_OPT:
             switch (value) {
                 case VGS_VGM_OPT_STOP:
-                    this->ctx.vgmPause = false;
-                    ((VgmDriver*)this->vgmdrv)->setEnded();
-                    this->ctx.vgmFadeout = 0;
+                    stopVgm();
                     break;
                 case VGS_VGM_OPT_PAUSE: this->ctx.vgmPause = true; break;
                 case VGS_VGM_OPT_RESUME: this->ctx.vgmPause = false; break;

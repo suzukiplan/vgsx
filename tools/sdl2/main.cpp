@@ -12,6 +12,7 @@
 #include <cstring>
 #include <vector>
 #include <memory>
+#include <mutex>
 #define VGSX_PLUGIN_HOST
 #include "vgsx_plugin.h"
 #include "vgsx.h"
@@ -22,7 +23,9 @@
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "../common/stb_image_write.h"
 
-static pthread_mutex_t soundMutex = PTHREAD_MUTEX_INITIALIZER;
+// Guest I/O callbacks can call back into the host while tick holds this lock.
+static std::recursive_mutex soundMutex;
+using SoundLock = std::lock_guard<std::recursive_mutex>;
 static int pendingMouseScrollV = 0;
 static int pendingMouseScrollH = 0;
 static bool enableCrtFilter = false;
@@ -294,9 +297,8 @@ static void put_usage()
 static void audioCallback(void* userdata, Uint8* stream, int len)
 {
     memset(stream, 0, len);
-    pthread_mutex_lock(&soundMutex);
+    SoundLock lock(soundMutex);
     vgsx.tickSound((int16_t*)stream, len / 2);
-    pthread_mutex_unlock(&soundMutex);
 }
 
 static void applyMouseOption(bool enableMouse)
@@ -401,7 +403,19 @@ static bool loadSymbol(void* library, const char* path, const char* name, T& fun
     return false;
 }
 
-static bool loadPlugin(const char* path, decltype(&vgsx_plugin_frame)& frame)
+static const VGSX_HostAPI hostApi = {
+    VGSX_HOST_API_VERSION, sizeof(VGSX_HostAPI),
+    [](const uint8_t* data, uint32_t size) -> int {
+        SoundLock lock(soundMutex);
+        return vgsx.playVgmFromMemory(data, size);
+    },
+    []() { SoundLock lock(soundMutex); vgsx.stopVgm(); },
+    []() -> int { SoundLock lock(soundMutex); return vgsx.isVgmPlaying(); },
+    []() { SoundLock lock(soundMutex); return vgsx.getVgmPositionSamples(); },
+};
+
+static bool loadPlugin(const char* path, decltype(&vgsx_plugin_frame)& frame,
+                       decltype(&vgsx_plugin_init)& init)
 {
     void* handle = SDL_LoadObject(path);
     if (!handle) {
@@ -416,6 +430,9 @@ static bool loadPlugin(const char* path, decltype(&vgsx_plugin_frame)& frame)
         !loadSymbol(handle, path, "vgsx_plugin_output", output)) {
         return false;
     }
+
+    init = reinterpret_cast<decltype(&vgsx_plugin_init)>(SDL_LoadFunction(handle, "vgsx_plugin_init"));
+    if (!init) SDL_ClearError();
 
     // The global core can still perform I/O in its destructor after main returns.
     vgsx.subscribeInput([library, input](uint32_t port) { return input(port); });
@@ -618,7 +635,8 @@ int main(int argc, char* argv[])
     }
 
     decltype(&vgsx_plugin_frame) pluginFrame = nullptr;
-    if (pluginPath && !loadPlugin(pluginPath, pluginFrame)) return 1;
+    decltype(&vgsx_plugin_init) pluginInit = nullptr;
+    if (pluginPath && !loadPlugin(pluginPath, pluginFrame, pluginInit)) return 1;
 
     uint8_t* program;
     int programSize;
@@ -739,10 +757,11 @@ int main(int argc, char* argv[])
     double totalClocks = 0.0;
     uint32_t maxClocks = 0;
     memset(swPressed, 0, sizeof(swPressed));
+    vgsx.reset();
+    if (pluginInit) pluginInit(&hostApi);
     if (!consoleMode) {
         SDL_PauseAudioDevice(audioDeviceId, 0);
     }
-    vgsx.reset();
     applyMouseOption(enableMouse);
     using FramePacer = frame_timing::FramePacer;
     using FrameClock = FramePacer::Clock;
@@ -796,7 +815,7 @@ int main(int argc, char* argv[])
                         printf("CRT filter: %s\n", enableCrtFilter ? "ON" : "OFF");
                         break;
                     case SDLK_q: quit = true; break;
-                    case SDLK_r: vgsx.reset(); break;
+                    case SDLK_r: { SoundLock lock(soundMutex); vgsx.reset(); break; }
                     case SDLK_c: screenShot(); break;
                 }
             } else if (event.type == SDL_KEYUP) {
@@ -820,13 +839,13 @@ int main(int argc, char* argv[])
         }
         if (!quit) {
             eventsEnd = checkpoint();
-            pthread_mutex_lock(&soundMutex);
+            std::unique_lock<std::recursive_mutex> lock(soundMutex);
             audioLockEnd = checkpoint();
             if (!consoleMode) updateKeyboard();
             updateMouse(window, enableMouse);
             inputEnd = checkpoint();
             vgsx.tick();
-            pthread_mutex_unlock(&soundMutex);
+            lock.unlock();
             if (pluginFrame) pluginFrame();
             tickEnd = checkpoint();
             totalClocks += vgsx.ctx.frameClocks;
