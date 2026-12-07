@@ -1891,6 +1891,29 @@ void vgsx_plugin_output(uint32_t port, uint32_t value);
 
 The core handles built-in I/O. Queue requests in `output` using the unchanged port address and value. Return status or results for the addressed port in `input`. The SDL main thread calls `frame` once per executed frame immediately after `tick()` returns and the audio mutex is released. Handle file operations and dialogs here. A synchronous dialog blocks the next frame until it closes. The ROM and plugin define the ports, request and response formats, and file handling.
 
+**In-memory VGM (host API v1)** — Add this optional initializer to the three callbacks above and call `play(data, size)` from `frame` after generating a song. Initialization runs once after startup reset. Legacy plugins need no changes.
+
+```c
+#define VGSX_PLUGIN_WITH_INIT
+#include "vgsx_plugin.h"
+
+static const VGSX_HostAPI* host;
+void vgsx_plugin_init(const VGSX_HostAPI* api)
+{
+    if (api && api->version >= 1 && api->size >= sizeof(*api)) host = api;
+}
+
+static int play(const uint8_t* data, uint32_t size)
+{
+    return host && host->vgm_play_memory(data, size);
+}
+```
+
+- Keep the table and call it on the SDL main thread from init/frame/input/output. Validation and copying hold the audio lock, so prepare the song beforehand. No playback thread is needed. Console mode (`-x`) skips audio generation and position updates.
+- `vgm_play_memory` returns 1 and starts asynchronous playback at zero, clearing any ROM song and direct writes. Null, invalid, unsupported or out-of-range input and copy allocation failure return 0 without replacing the song. Reuse or free the input immediately after return. The host releases its copy on stop, replacement, reset or destruction.
+- Use raw VGM 1.61–1.71 with an accurate relative EOF, data at or beyond 0x100, one YM2612 and hex commands 52/53, 61–63, 70–7F and 66. Loops require a positive wait. All writes before a wait share a sample. ROM playback retains one write per sample.
+- `vgm_position_samples()` reports the same rendered 44,100 Hz sample count as guest `VGS_IN_VGM_POSITION`. It rewinds on loop and saturates at UINT32_MAX. Device buffering delays audible output. `vgm_is_playing()` returns 1 during playback and 0 on pause, stop or processing the end command. Natural end retains position. Call `vgm_stop()` before direct audition to silence the chip, discard pending writes and zero position. Guest playback controls share this player.
+
 With `--profile`, the emulator prints frame phase timings in microseconds every 120 frames and on slow frames (limited to one report per 30 frames): event handling, audio lock wait, mouse input, CPU/VDP execution, scaling/CRT filtering, texture upload, and presentation. `present` includes V-SYNC waiting; `total` excludes the frame limiter's sleep. For example:
 
 ```sh

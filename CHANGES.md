@@ -2,6 +2,7 @@
 
 ## Version 1.14.0 (WIP)
 
+- Core: playback on memory vgm function
 - SDL2 emulator: host plugin function
 - SDL2 emulator: bugfix (input suggest)
 

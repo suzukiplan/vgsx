@@ -187,6 +187,10 @@ class VGSX
     bool loadProgram(const void* data, size_t size);
     bool loadPattern(uint16_t index, const void* data, size_t size);
     bool loadPalette(const void* data, size_t size);
+    bool playVgmFromMemory(const uint8_t* data, size_t size);
+    void stopVgm();
+    bool isVgmPlaying() const;
+    uint32_t getVgmPositionSamples() const;
     bool loadVgm(uint16_t index, const void* data, size_t size);
     bool loadWav(uint8_t index, const void* data, size_t size);
     const char* getLastError() { return this->lastError; }
