@@ -703,6 +703,9 @@ int main(int argc, char* argv[])
             printf("SDL_CreateWindow failed: %s\n", SDL_GetError());
             exit(-1);
         }
+        // The emulator uses key events only. Disable macOS accent suggestions on held keys.
+        SDL_StopTextInput();
+
         // Preserve synchronized presentation by default. The frame pacer
         // counts this wait toward the same 60 Hz deadline.
         const Uint32 rendererFlags = SDL_RENDERER_ACCELERATED |
