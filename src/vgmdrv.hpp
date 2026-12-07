@@ -34,6 +34,8 @@
 
 #include <stdint.h>
 #include <atomic>
+#include <memory>
+#include <new>
 #include <string.h>
 #include <stdbool.h>
 #include <string>
@@ -98,7 +100,7 @@ enum class ChipType {
     Unsupported
 };
 
-static ChipType getChipType(std::string chipName)
+static ChipType getChipType(const std::string& chipName)
 {
     if (chipName == "YM2612") {
         return ChipType::YM2612;
@@ -118,6 +120,8 @@ class VgmDriver : public ymfm::ymfm_interface
     std::array<bool, YM2612ChannelCount> ym2612_mute;
     bool subscribedLog = false;
     std::function<void(bool isError, const char* msg)> logCallback;
+
+    std::unique_ptr<uint8_t[]> ownedVgm;
 
     struct Context {
         uint32_t version;
@@ -427,6 +431,7 @@ class VgmDriver : public ymfm::ymfm_interface
     {
         memset(&this->vgm, 0, sizeof(this->vgm));
         this->positionSamples.store(0, std::memory_order_relaxed);
+        ownedVgm.reset();
         vgm.step = 0x100000000ull / this->ym2612.sample_rate(7670454);
         directWrites.clear();
         directActive = false;
@@ -444,6 +449,60 @@ class VgmDriver : public ymfm::ymfm_interface
         }
     }
 
+    bool isPlaying() const { return vgm.data && !vgm.end; }
+
+    bool loadMemory(const uint8_t* data, size_t size)
+    {
+        if (!validateMemory(data, size)) return false;
+        std::unique_ptr<uint8_t[]> copy(new (std::nothrow) uint8_t[size]);
+        if (!copy) return false;
+        memcpy(copy.get(), data, size);
+        if (!load(copy.get(), size)) return false;
+        ownedVgm = std::move(copy);
+        return true;
+    }
+
+  private:
+    static bool validateMemory(const uint8_t* data, size_t size)
+    {
+        if (!data || size <= 0x100 || size > INT32_MAX) return false;
+        auto word = [data](size_t offset) {
+            uint32_t value;
+            memcpy(&value, data + offset, sizeof(value));
+            return value;
+        };
+        if (memcmp(data, "Vgm ", 4) || word(4) != size - 4 ||
+            word(8) < 0x161 || word(8) > 0x171 || word(0x0c) || word(0x10) ||
+            word(0x2c) < 144 || word(0x2c) >= 0x40000000 ||
+            word(0x34) < 0x100 - 0x34 || word(0x34) >= size - 0x34 ||
+            word(0x1c) >= size - 0x1c || word(0x14) >= size - 0x14) return false;
+        for (const auto& chip : chips) {
+            if (chip.first != 0x2c && word(chip.first)) return false;
+        }
+
+        // Validate every operand and require a productive loop at a command boundary.
+        const size_t loop = word(0x1c) ? word(0x1c) + 0x1c : 0;
+        const size_t end = word(0x14) ? word(0x14) + 0x14 : size;
+        bool inLoop = false;
+        bool loopWait = false;
+        for (size_t pos = word(0x34) + 0x34; pos < end;) {
+            if (pos == loop) inLoop = true;
+            const uint8_t cmd = data[pos++];
+            if (cmd == 0x66) return !loop || loopWait;
+            if (cmd == 0x52 || cmd == 0x53 || cmd == 0x61) {
+                if (end - pos < 2) return false;
+                if (inLoop && cmd == 0x61 && (data[pos] || data[pos + 1])) loopWait = true;
+                pos += 2;
+            } else if (cmd == 0x62 || cmd == 0x63 || (cmd >= 0x70 && cmd <= 0x7f)) {
+                if (inLoop) loopWait = true;
+            } else {
+                return false;
+            }
+        }
+        return false;
+    }
+
+  public:
     bool load(const uint8_t* data, size_t size)
     {
         this->reset();
@@ -524,6 +583,10 @@ class VgmDriver : public ymfm::ymfm_interface
             if (vgm.data && !vgm.end && vgm.wait < 1) {
                 this->execute();
             }
+            if (ownedVgm && vgm.end && !directActive) {
+                memset(buf + cursor, 0, (samples - cursor) * sizeof(*buf));
+                return;
+            }
             // Count consumed VGM wait units, never the wait read ahead by execute().
             // Keep the existing wait and synthesis scheduling unchanged.
             if (!vgm.end && vgm.wait > 0) {
@@ -534,7 +597,7 @@ class VgmDriver : public ymfm::ymfm_interface
                 this->positionSamples.store(vgm.positionSamples, std::memory_order_relaxed);
             }
             int32_t mixed[2] = {0, 0};
-            // Keep the VGM player's existing one-write-per-sample timing.
+            // Preserve the ROM player's one-write-per-sample timing.
             if (!ym2612_queue.empty()) {
                 const auto command = ym2612_queue.front();
                 writeYm2612(command.first, command.second);
@@ -822,13 +885,18 @@ class VgmDriver : public ymfm::ymfm_interface
                 vgm.loopPositionKnown = true;
             }
             uint8_t cmd = vgm.data[vgm.cursor++];
+            if (ownedVgm && cmd >= 0x70 && cmd <= 0x7f) {
+                vgm.wait = (cmd & 15) + 1;
+                continue;
+            }
             switch (cmd) {
                 case 0x52:
                 case 0xA2: {
                     // YM2612 port 0, write value dd to register aa
                     uint32_t reg = vgm.data[vgm.cursor++];
                     uint8_t data = vgm.data[vgm.cursor++];
-                    ym2612_queue.push_back(std::make_pair(reg, data));
+                    if (ownedVgm) writeYm2612(reg, data);
+                    else ym2612_queue.push_back(std::make_pair(reg, data));
                     break;
                 }
                 case 0x53:
@@ -836,7 +904,8 @@ class VgmDriver : public ymfm::ymfm_interface
                     // YM2612 port 1, write value dd to register aa
                     uint32_t reg = vgm.data[vgm.cursor++];
                     uint8_t data = vgm.data[vgm.cursor++];
-                    ym2612_queue.push_back(std::make_pair(reg | 0x100, data));
+                    if (ownedVgm) writeYm2612(reg | 0x100, data);
+                    else ym2612_queue.push_back(std::make_pair(reg | 0x100, data));
                     break;
                 }
 

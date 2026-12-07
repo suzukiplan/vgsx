@@ -84,3 +84,12 @@ check-m68k: test_io build/bgm_api.elf
 	./test_io build/bgm_api.elf
 
 .PHONY: check-m68k
+
+# Pass a ROM that executes at least one frame. Console mode disables audio.
+.PHONY: test-plugins
+test-plugins: | $(BUILD_DIR)
+	$(MAKE) -C ../sdl2
+	$(CC) -shared -fPIC plugin.c -o $(BUILD_DIR)/legacy.so
+	$(CC) -shared -fPIC -DVGSX_PLUGIN_WITH_INIT plugin.c -o $(BUILD_DIR)/memory.so
+	../sdl2/vgsx -x 0 --plugin ./$(BUILD_DIR)/legacy.so $(ROM)
+	../sdl2/vgsx -x 0 --plugin ./$(BUILD_DIR)/memory.so $(ROM)

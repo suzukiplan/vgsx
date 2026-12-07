@@ -820,7 +820,8 @@ static int test_sprite_ram_flip_scale_rotate_and_alpha()
 
 static int test_palette_1024_addressing_and_rendering(VGSX& vgs)
 {
-    std::vector<uint32_t> palette(VDP_PALETTE_NUM * VDP_PALETTE_COLOR_NUM, 0);
+    // The core borrows the palette across subsequent resets.
+    static std::vector<uint32_t> palette(VDP_PALETTE_NUM * VDP_PALETTE_COLOR_NUM, 0);
     if (!vgs.loadPalette(palette.data(), palette.size() * sizeof(palette[0]))) {
         return fail("64KB palette data was rejected");
     }
@@ -1430,6 +1431,70 @@ static int test_direct_fm()
         vgsx.inPort(VGS_ADDR_YM2612_FREQ0) != 0x2269 || vgsx.inPort(VGS_ADDR_VGM_POSITION)) {
         return fail("standalone FM note");
     }
+    // Compare a dense VGM burst with direct writes at exact render boundaries.
+    auto stream = makeVgm({});
+    auto emit = [&](uint8_t reg, uint8_t value) {
+        stream.insert(stream.end(), {0x52, reg, value});
+    };
+    emit(0xb0, 7);
+    emit(0xb4, 0xc0);
+    for (int offset : {0, 4, 8, 12}) {
+        emit(0x30 + offset, 1);
+        emit(0x40 + offset, 0x18);
+        emit(0x50 + offset, 0x1f);
+        emit(0x80 + offset, 0x0f);
+    }
+    emit(0xa4, 0x22);
+    emit(0xa0, 0x69);
+    emit(0x28, 0xf0);
+    stream.insert(stream.end(), {0x61, 0, 1});
+    emit(0x28, 0);
+    for (int i = 0; i < 128; i++) emit(0xb4, 0xc0);
+    stream.push_back(0x76);
+    emit(0x28, 0xf0);
+    stream.insert(stream.end(), {0x61, 0, 1, 0x66});
+    for (int i = 0; i < 4; i++) stream[4 + i] = (stream.size() - 4) >> (8 * i);
+    write(0x28, 0);
+    auto gap = generate(7);
+    write(0x28, 0xf0);
+    auto attack = generate(256);
+    write(0xa0, 0xff);
+    if (!vgsx.playVgmFromMemory(stream.data(), stream.size())) return fail("memory load");
+    std::vector<uint8_t>().swap(stream);
+    if (!vgsx.isVgmPlaying() || vgsx.getVgmPositionSamples() || generate(256) != pcm ||
+        generate(7) != gap || generate(256) != attack ||
+        vgsx.getVgmPositionSamples() != 519 || vgsx.inPort(VGS_ADDR_VGM_POSITION) != 519)
+        return fail("memory key off / 7 samples / key on");
+    if (generate(8) != std::vector<int16_t>(16) || vgsx.isVgmPlaying() ||
+        vgsx.getVgmPositionSamples() != 519) return fail("memory natural end");
+    auto play = [](const std::vector<uint8_t>& bytes) {
+        return vgsx.playVgmFromMemory(bytes.data(), bytes.size());
+    };
+    auto shortSong = makeVgm({0x52, 0xa0, 0x33, 0x62, 0x66});
+    if (!play(shortSong)) return fail("memory restart");
+    generate(5);
+    if (vgsx.playVgmFromMemory(nullptr, 300) || vgsx.playVgmFromMemory(shortSong.data(), 0) ||
+        play(makeVgm({0x52, 1})) || play(makeVgm({0x61, 1})) || play(makeVgm({0x62})) ||
+        play(makeVgm({0xff, 0x66})) || play(makeVgm({0x66}, 0)) ||
+        play(makeVgm({0x61, 1, 0, 0x66}, 1))) return fail("invalid stream accepted");
+    for (int offset : {0, 4, 8, 0x14, 0x1c, 0x34}) {
+        auto bad = shortSong;
+        bad[offset + 3] = 0xff;
+        if (play(bad)) return fail("invalid header accepted");
+    }
+    if (vgsx.getVgmPositionSamples() != 5) return fail("failed replacement");
+    for (int i = 0; i < 100; i++) {
+        write(0xa0, 0x55);
+        if (!play(makeVgm({0x62, 0x66})) || vgsx.getVgmPositionSamples()) return fail("replace");
+        generate(1);
+        if (vgsx.inPort(VGS_ADDR_YM2612_FREQ0)) return fail("stale writes");
+        vgsx.stopVgm();
+        if (vgsx.isVgmPlaying() || vgsx.getVgmPositionSamples()) return fail("memory stop");
+    }
+    note();
+    generate(16);
+    if (vgsx.inPort(VGS_ADDR_YM2612_FREQ0) != 0x2269) return fail("direct after stop");
+    if (!play(shortSong)) return fail("direct to memory");
     auto song = makeVgm({0x52, 0xa0, 0x11, 0x53, 0xa0, 0x44, 0x61, 4, 0, 0x66}, 3);
     if (!vgsx.loadVgm(0, song.data(), song.size())) return fail("direct FM fixture");
     vgsx.outPort(VGS_ADDR_VGM_PLAY, 0);
@@ -1441,6 +1506,12 @@ static int test_direct_fm()
     if (vgsx.inPort(VGS_ADDR_YM2612_FREQ0) != 0x2269 ||
         vgsx.inPort(VGS_ADDR_YM2612_FREQ3) != 0x44 ||
         vgsx.inPort(VGS_ADDR_VGM_POSITION) != 1) return fail("shared FM across VGM loop");
+    if (!play(shortSong)) return fail("ROM to memory");
+    generate(1);
+    if (vgsx.inPort(VGS_ADDR_YM2612_FREQ0) != 0x33) return fail("memory after ROM");
+    vgsx.reset();
+    if (vgsx.isVgmPlaying() || vgsx.getVgmPositionSamples()) return fail("memory reset");
+    vgsx.outPort(VGS_ADDR_VGM_PLAY, 0);
     for (auto stop : {VGS_VGM_OPT_STOP, VGS_VGM_OPT_FADEOUT}) {
         vgsx.outPort(VGS_ADDR_VGM_PLAY_OPT, VGS_VGM_OPT_PAUSE);
         write(0xa1, 0x77);
