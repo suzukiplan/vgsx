@@ -4,6 +4,7 @@
 
 - Core: playback on memory vgm function
 - SDL2 emulator: host plugin function
+- SDL2 emulator: support external screenshot
 - SDL2 emulator: bugfix (input suggest)
 
 ## Version 1.13.0
