@@ -414,6 +414,9 @@ static const VGSX_HostAPI hostApi = {
     []() { SoundLock lock(soundMutex); return vgsx.getVgmPositionSamples(); },
 };
 
+// Optional host-specific extension for plugins that request a screenshot.
+static int (*takeScreenshotRequest)(void) = nullptr;
+
 static bool loadPlugin(const char* path, decltype(&vgsx_plugin_frame)& frame,
                        decltype(&vgsx_plugin_init)& init)
 {
@@ -431,6 +434,8 @@ static bool loadPlugin(const char* path, decltype(&vgsx_plugin_frame)& frame,
         return false;
     }
 
+    takeScreenshotRequest = reinterpret_cast<decltype(takeScreenshotRequest)>(
+        SDL_LoadFunction(handle, "vgsx_plugin_take_screenshot_request"));
     init = reinterpret_cast<decltype(&vgsx_plugin_init)>(SDL_LoadFunction(handle, "vgsx_plugin_init"));
     if (!init) SDL_ClearError();
 
@@ -846,6 +851,7 @@ int main(int argc, char* argv[])
             inputEnd = checkpoint();
             vgsx.tick();
             lock.unlock();
+            if (takeScreenshotRequest && takeScreenshotRequest()) screenShot();
             if (pluginFrame) pluginFrame();
             tickEnd = checkpoint();
             totalClocks += vgsx.ctx.frameClocks;
