@@ -6,6 +6,7 @@
 - SDL2 emulator: host plugin function
 - SDL2 emulator: support external screenshot
 - SDL2 emulator: bugfix (input suggest)
+- SDL2 emulator: bugfix (refresh the SDL cursor after Cocoa overrides its visibility)
 
 ## Version 1.13.0
 
