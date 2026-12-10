@@ -7,6 +7,7 @@
 - SDL2 emulator: support external screenshot
 - SDL2 emulator: bugfix (input suggest)
 - SDL2 emulator: bugfix (refresh the SDL cursor after Cocoa overrides its visibility)
+- SDL2 emulator: bugfix (mouse events were received in a window that did not have focus)
 
 ## Version 1.13.0
 

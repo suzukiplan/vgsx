@@ -317,7 +317,8 @@ static void updateMouse(SDL_Window* window, bool enableMouse)
     bool left = false;
     bool right = false;
 
-    if (window) {
+    const bool focused = window && SDL_GetKeyboardFocus() == window && SDL_GetMouseFocus() == window;
+    if (focused) {
         int globalX = 0;
         int globalY = 0;
         int windowX = 0;
@@ -347,10 +348,7 @@ static void updateMouse(SDL_Window* window, bool enableMouse)
         right = 0 != (buttons & SDL_BUTTON(SDL_BUTTON_RIGHT));
     }
     if (window && enableMouse) {
-        bool hide = 0 <= x && x < VDP_WIDTH && 0 <= y && y < VDP_HEIGHT;
-#ifdef __APPLE__
-        hide = hide && SDL_GetMouseFocus() == window && SDL_GetKeyboardFocus() == window;
-#endif
+        const bool hide = 0 <= x && x < VDP_WIDTH && 0 <= y && y < VDP_HEIGHT;
         const int desired = hide ? SDL_DISABLE : SDL_ENABLE;
         if (SDL_ShowCursor(SDL_QUERY) != desired) {
             if (SDL_ShowCursor(desired) < 0) {
@@ -364,7 +362,7 @@ static void updateMouse(SDL_Window* window, bool enableMouse)
         }
 #endif
     }
-    vgsx.mouseUpdate(x, y, left, right, pendingMouseScrollV, pendingMouseScrollH);
+    vgsx.mouseUpdate(x, y, left, right, focused ? pendingMouseScrollV : 0, focused ? pendingMouseScrollH : 0);
     pendingMouseScrollV = 0;
     pendingMouseScrollH = 0;
 }
