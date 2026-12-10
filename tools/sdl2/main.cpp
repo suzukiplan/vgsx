@@ -312,7 +312,6 @@ static void applyMouseOption(bool enableMouse)
 
 static void updateMouse(SDL_Window* window, bool enableMouse)
 {
-    static bool osCursorHidden = false;
     int x = -1;
     int y = -1;
     bool left = false;
@@ -325,17 +324,19 @@ static void updateMouse(SDL_Window* window, bool enableMouse)
         int windowY = 0;
         int windowWidth = 0;
         int windowHeight = 0;
+        Uint32 buttons = SDL_GetGlobalMouseState(&globalX, &globalY);
+        SDL_GetWindowPosition(window, &windowX, &windowY);
+        SDL_GetWindowSize(window, &windowWidth, &windowHeight);
+#ifndef __APPLE__
         int topBorder = 0;
         int leftBorder = 0;
         int bottomBorder = 0;
         int rightBorder = 0;
-        Uint32 buttons = SDL_GetGlobalMouseState(&globalX, &globalY);
-        SDL_GetWindowPosition(window, &windowX, &windowY);
-        SDL_GetWindowSize(window, &windowWidth, &windowHeight);
         if (0 == SDL_GetWindowBordersSize(window, &topBorder, &leftBorder, &bottomBorder, &rightBorder)) {
             windowX += leftBorder;
             windowY += topBorder;
         }
+#endif
         int localX = globalX - windowX;
         int localY = globalY - windowY;
         if (0 <= localX && localX < windowWidth && 0 <= localY && localY < windowHeight) {
@@ -345,11 +346,23 @@ static void updateMouse(SDL_Window* window, bool enableMouse)
         left = 0 != (buttons & SDL_BUTTON(SDL_BUTTON_LEFT));
         right = 0 != (buttons & SDL_BUTTON(SDL_BUTTON_RIGHT));
     }
-    bool insideScreen = 0 <= x && x < VDP_WIDTH && 0 <= y && y < VDP_HEIGHT;
-    bool shouldHideOsCursor = enableMouse && insideScreen;
-    if (shouldHideOsCursor != osCursorHidden) {
-        SDL_ShowCursor(shouldHideOsCursor ? SDL_DISABLE : SDL_ENABLE);
-        osCursorHidden = shouldHideOsCursor;
+    if (window && enableMouse) {
+        bool hide = 0 <= x && x < VDP_WIDTH && 0 <= y && y < VDP_HEIGHT;
+#ifdef __APPLE__
+        hide = hide && SDL_GetMouseFocus() == window && SDL_GetKeyboardFocus() == window;
+#endif
+        const int desired = hide ? SDL_DISABLE : SDL_ENABLE;
+        if (SDL_ShowCursor(SDL_QUERY) != desired) {
+            if (SDL_ShowCursor(desired) < 0) {
+                SDL_Log("SDL_ShowCursor failed: %s", SDL_GetError());
+            }
+        }
+#ifdef __APPLE__
+        else if (hide) {
+            // Cocoa can restore the arrow without changing SDL's visibility flag.
+            SDL_SetCursor(nullptr);
+        }
+#endif
     }
     vgsx.mouseUpdate(x, y, left, right, pendingMouseScrollV, pendingMouseScrollH);
     pendingMouseScrollV = 0;
@@ -1008,6 +1021,9 @@ int main(int argc, char* argv[])
     }
     if (renderer) {
         SDL_DestroyRenderer(renderer);
+    }
+    if (window && enableMouse && SDL_ShowCursor(SDL_ENABLE) < 0) {
+        SDL_Log("Failed to restore cursor: %s", SDL_GetError());
     }
     SDL_Quit();
     if (renderFailed) return 1;
