@@ -4,6 +4,8 @@
 
 - Core: playback on memory vgm function
 - SDL2 emulator: host plugin function
+- SDL2 emulator: Host API v2 lets plugins access guest RAM, request a quit, and prompt before quitting with unsaved changes.
+- SDL2 emulator: Plugins can opt into the system cursor, Ctrl+Q or Cmd+Q shortcuts, and skipping redraws of unchanged frames.
 - SDL2 emulator: support external screenshot
 - SDL2 emulator: bugfix (input suggest)
 - SDL2 emulator: bugfix (refresh the SDL cursor after Cocoa overrides its visibility)
