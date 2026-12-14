@@ -28,6 +28,9 @@ static std::recursive_mutex soundMutex;
 using SoundLock = std::lock_guard<std::recursive_mutex>;
 static int pendingMouseScrollV = 0;
 static int pendingMouseScrollH = 0;
+static uint32_t windowOptions = 0;
+static bool unsavedChanges = false;
+static bool quitRequested = false;
 static bool enableCrtFilter = false;
 static crt_helper::Filter crtFilter;
 static constexpr int kDisplayScale2x = 2;
@@ -349,7 +352,9 @@ static void updateMouse(SDL_Window* window, bool enableMouse)
         left = 0 != (buttons & SDL_BUTTON(SDL_BUTTON_LEFT));
         right = 0 != (buttons & SDL_BUTTON(SDL_BUTTON_RIGHT));
     }
-    if (window && enableMouse) {
+    if (windowOptions & VGSX_SYSTEM_CURSOR) {
+        vgsx.mouseHidden();
+    } else if (window && enableMouse) {
         bool hide = 0 <= x && x < VDP_WIDTH && 0 <= y && y < VDP_HEIGHT;
 #ifdef __APPLE__
         hide = hide && SDL_GetMouseFocus() == window && SDL_GetKeyboardFocus() == window;
@@ -428,7 +433,31 @@ static const VGSX_HostAPI hostApi = {
     []() { SoundLock lock(soundMutex); vgsx.stopVgm(); },
     []() -> int { SoundLock lock(soundMutex); return vgsx.isVgmPlaying(); },
     []() { SoundLock lock(soundMutex); return vgsx.getVgmPositionSamples(); },
+    vgsx.ctx.ram, sizeof(vgsx.ctx.ram),
+    [](uint32_t flags) { windowOptions = flags; },
+    [](int dirty) { unsavedChanges = dirty != 0; },
+    []() { quitRequested = true; },
 };
+
+static bool confirmQuit(SDL_Window* window)
+{
+    if (!window || !unsavedChanges) return true;
+    enum { Cancel, Discard };
+    const SDL_MessageBoxButtonData buttons[] = {
+        {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, Cancel, "Cancel"},
+        {0, Discard, "Quit Without Saving"},
+    };
+    const SDL_MessageBoxData dialog = {
+        SDL_MESSAGEBOX_WARNING, window, SDL_GetWindowTitle(window),
+        "Quit and discard unsaved changes?", 2, buttons, nullptr
+    };
+    int choice = Cancel;
+    if (SDL_ShowMessageBox(&dialog, &choice) < 0) {
+        SDL_Log("Quit confirmation failed: %s", SDL_GetError());
+        return false;
+    }
+    return choice == Discard;
+}
 
 // Optional host-specific extension for plugins that request a screenshot.
 static int (*takeScreenshotRequest)(void) = nullptr;
@@ -787,6 +816,23 @@ int main(int argc, char* argv[])
     using FramePacer = frame_timing::FramePacer;
     using FrameClock = FramePacer::Clock;
     FramePacer framePacer(FrameClock::now());
+    std::vector<uint32_t> previousFrame;
+    int previousWidth = 0;
+    auto needsPresent = [&]() {
+        if (!(windowOptions & VGSX_SKIP_UNCHANGED_FRAMES)) return true;
+        if (enableCrtFilter) {
+            previousFrame.clear();
+            return true;
+        }
+        const int width = vgsx.getDisplayWidth();
+        const size_t count = (size_t)width * vgsx.getDisplayHeight();
+        const auto* pixels = vgsx.getDisplay();
+        if (previousWidth == width && previousFrame.size() == count &&
+            !memcmp(previousFrame.data(), pixels, count * sizeof(*pixels))) return false;
+        previousWidth = width;
+        previousFrame.assign(pixels, pixels + count);
+        return true;
+    };
     MidiHost midiHost(vgsx.midi);
     while (!quit && !vgsx.isExit()) {
         midiHost.poll();
@@ -797,7 +843,14 @@ int main(int argc, char* argv[])
         auto checkpoint = [&]() { return profileFrames ? FrameClock::now() : start; };
         memset(vgsx.key.sw_push, 0, sizeof(vgsx.key.sw_push));
         while (!consoleMode && SDL_PollEvent(&event)) {
-            if (event.type == SDL_QUIT) {
+            if (event.type == SDL_WINDOWEVENT || event.type == SDL_RENDER_TARGETS_RESET ||
+                event.type == SDL_RENDER_DEVICE_RESET) {
+                previousFrame.clear();
+            }
+            const bool shortcut = (windowOptions & VGSX_QUIT_SHORTCUT) &&
+                event.type == SDL_KEYDOWN && !event.key.repeat && event.key.keysym.sym == SDLK_q &&
+                (event.key.keysym.mod & (KMOD_CTRL | KMOD_GUI));
+            if (event.type == SDL_QUIT || shortcut) {
                 quit = true;
             } else if (event.type == SDL_MOUSEWHEEL) {
                 int scrollX = event.wheel.x;
@@ -858,6 +911,11 @@ int main(int argc, char* argv[])
                 }
             }
         }
+        // Coalesce a shortcut and SDL_QUIT from the same event batch.
+        if (quit || quitRequested) {
+            quitRequested = false;
+            quit = confirmQuit(window);
+        }
         if (!quit) {
             eventsEnd = checkpoint();
             std::unique_lock<std::recursive_mutex> lock(soundMutex);
@@ -875,7 +933,9 @@ int main(int argc, char* argv[])
                 maxClocks = vgsx.ctx.frameClocks;
                 printf("Update the peak CPU clock rate: %dHz per frame.\n", maxClocks);
             }
-            if (!consoleMode) {
+            const bool present = !consoleMode && needsPresent();
+            if (!present) scaleEnd = uploadEnd = presentEnd = checkpoint();
+            if (present) {
                 const int displayWidth = vgsx.getDisplayWidth();
                 const int displayHeight = vgsx.getDisplayHeight();
                 const uint32_t* display = vgsx.getDisplay();
@@ -936,7 +996,6 @@ int main(int argc, char* argv[])
             if (profileFrames && (loopCount == 1 || loopCount % 120 == 0 ||
                                   (late && loopCount - lastProfileFrame >= 30))) {
                 lastProfileFrame = loopCount;
-                if (consoleMode) scaleEnd = uploadEnd = presentEnd = tickEnd;
                 printf("Frame profile: frame=%u crt=%s events=%lldus audio_wait=%lldus input=%lldus cpu_vdp=%lldus "
                        "scale=%lldus upload=%lldus present=%lldus total=%lldus\n",
                        loopCount, enableCrtFilter ? "on" : "off", micros(eventsEnd - start), micros(audioLockEnd - eventsEnd),
@@ -1025,7 +1084,7 @@ int main(int argc, char* argv[])
     if (renderer) {
         SDL_DestroyRenderer(renderer);
     }
-    if (window && enableMouse && SDL_ShowCursor(SDL_ENABLE) < 0) {
+    if (!(windowOptions & VGSX_SYSTEM_CURSOR) && window && enableMouse && SDL_ShowCursor(SDL_ENABLE) < 0) {
         SDL_Log("Failed to restore cursor: %s", SDL_GetError());
     }
     SDL_Quit();
