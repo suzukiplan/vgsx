@@ -1900,7 +1900,7 @@ The core handles built-in I/O. Queue requests in `output` using the unchanged po
 static const VGSX_HostAPI* host;
 void vgsx_plugin_init(const VGSX_HostAPI* api)
 {
-    if (api && api->version >= 1 && api->size >= sizeof(*api)) host = api;
+    if (api && api->version >= 1 && api->size >= VGSX_HOST_API_V1_SIZE) host = api;
 }
 
 static int play(const uint8_t* data, uint32_t size)
@@ -1913,6 +1913,20 @@ static int play(const uint8_t* data, uint32_t size)
 - `vgm_play_memory` returns 1 and starts asynchronous playback at zero, clearing any ROM song and direct writes. Null, invalid, unsupported or out-of-range input and copy allocation failure return 0 without replacing the song. Reuse or free the input immediately after return. The host releases its copy on stop, replacement, reset or destruction.
 - Use raw VGM 1.61–1.71 with an accurate relative EOF, data at or beyond 0x100, one YM2612 and hex commands 52/53, 61–63, 70–7F and 66. Loops require a positive wait. All writes before a wait share a sample. ROM playback retains one write per sample.
 - `vgm_position_samples()` reports the same rendered 44,100 Hz sample count as guest `VGS_IN_VGM_POSITION`. It rewinds on loop and saturates at UINT32_MAX. Device buffering delays audible output. `vgm_is_playing()` returns 1 during playback and 0 on pause, stop or processing the end command. Natural end retains position. Call `vgm_stop()` before direct audition to silence the chip, discard pending writes and zero position. Guest playback controls share this player.
+
+**RAM and window controls (host API v2)** — After storing `host` in the initializer above, set all desired flags in one call. All flags default to off.
+
+```c
+if (host && host->version >= 2 && host->size >= VGSX_HOST_API_V2_SIZE) {
+    host->set_window_options(VGSX_SYSTEM_CURSOR | VGSX_SKIP_UNCHANGED_FRAMES |
+                             VGSX_QUIT_SHORTCUT);
+}
+```
+
+- `ram` borrows `ram_size` writable bytes starting at guest address 0xF00000. Use it only in SDL main-thread callbacks and never free it.
+- `VGSX_SYSTEM_CURSOR` keeps mouse input via `-m`, hides the guest cursor and uses the OS pointer.
+- `VGSX_SKIP_UNCHANGED_FRAMES` skips uploads and presentation for identical frames while input, audio and emulation continue. Window events force a redraw. CRT mode always redraws.
+- `VGSX_QUIT_SHORTCUT` enables Ctrl+Q / Cmd+Q even with guest keyboard input. In the plugin output handler, call `host->set_unsaved_changes(1)` on edits, `host->set_unsaved_changes(0)` after saving and `host->request_quit()` to exit. The next event batch combines requests with window close actions and prompts if dirty. Cancellation or dialog failure keeps the application running. Console mode and direct guest termination bypass confirmation.
 
 With `--profile`, the emulator prints frame phase timings in microseconds every 120 frames and on slow frames (limited to one report per 30 frames): event handling, audio lock wait, mouse input, CPU/VDP execution, scaling/CRT filtering, texture upload, and presentation. `present` includes V-SYNC waiting; `total` excludes the frame limiter's sleep. For example:
 

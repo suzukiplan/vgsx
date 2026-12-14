@@ -1072,7 +1072,7 @@ void VGSX::tick(void)
         }
     }
     this->vdp.render();
-    if (this->mouseEnabledFlag && !this->ctx.mouse.hidden) {
+    if (this->mouseEnabledFlag && !this->mouseCursorSuppressed && !this->ctx.mouse.hidden) {
         this->vdp.renderMouse(this->ctx.mouse.ptn, this->ctx.mouse.pal, this->ctx.mouse.cx, this->ctx.mouse.cy);
     }
 

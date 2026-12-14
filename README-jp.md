@@ -1821,7 +1821,7 @@ void vgsx_plugin_output(uint32_t port, uint32_t value);
 static const VGSX_HostAPI* host;
 void vgsx_plugin_init(const VGSX_HostAPI* api)
 {
-    if (api && api->version >= 1 && api->size >= sizeof(*api)) host = api;
+    if (api && api->version >= 1 && api->size >= VGSX_HOST_API_V1_SIZE) host = api;
 }
 
 static int play(const uint8_t* data, uint32_t size)
@@ -1834,6 +1834,20 @@ static int play(const uint8_t* data, uint32_t size)
 - `vgm_play_memory` は成功時1を返し、ROM曲・直接書き込みを含む以前の状態をクリアして位置0から非同期再生します。NULL、形式・範囲エラー、コピー用メモリ確保失敗は0で、現在の曲を維持します。呼び出し後は元データを変更・解放できます。コピーは停止・曲変更・リセット・破棄時に解放します。
 - 非圧縮VGM 1.61〜1.71、正しいEOF相対値、データ開始0x100以降、YM2612単体、命令 52/53、61〜63、70〜7F、66（16進）に対応します。ループには正のWaitが必要です。Waitまでの書き込みは同一サンプルに反映します。ROM曲は従来どおり1サンプル1件です。
 - `vgm_position_samples()` は Guest の `VGS_IN_VGM_POSITION` と同じ44,100 Hz単位の生成済み位置です。ループ時は戻り、UINT32_MAXで飽和します。実際の出音にはデバイスのバッファ遅延があります。`vgm_is_playing()` は再生中1、一時停止・停止・終端命令処理後は0です。自然終了は位置を保持します。`vgm_stop()` は音源と保留書き込みをクリアし位置を0に戻します。直接試奏の前に呼んでください。Guestの再生・停止操作も同じ音源に作用します。
+
+**RAM とウィンドウ制御（Host API v2）** — 上の初期化関数で `host` を保存した後、必要なオプションをまとめて指定します。既定ではすべて無効です。
+
+```c
+if (host && host->version >= 2 && host->size >= VGSX_HOST_API_V2_SIZE) {
+    host->set_window_options(VGSX_SYSTEM_CURSOR | VGSX_SKIP_UNCHANGED_FRAMES |
+                             VGSX_QUIT_SHORTCUT);
+}
+```
+
+- `ram` はゲストアドレス 0xF00000 からの書き込み可能な RAM です。範囲は `ram_size` バイトです。SDL メインスレッドのコールバック内でのみ使用し、解放しないでください。
+- `VGSX_SYSTEM_CURSOR` は `-m` のマウス入力を維持し、ゲストのカーソルを隠して OS のポインターを使います。
+- `VGSX_SKIP_UNCHANGED_FRAMES` は画面が同じ間も入力・音声・ゲスト処理を続け、転送と表示を省略します。ウィンドウイベント後と CRT 有効時には再描画します。
+- `VGSX_QUIT_SHORTCUT` はゲストのキーボード使用中も Ctrl+Q / Cmd+Q を終了操作にします。プラグインの出力処理で編集時に `host->set_unsaved_changes(1)`、保存後に `host->set_unsaved_changes(0)`、終了要求時に `host->request_quit()` を呼びます。次のイベント処理時にウィンドウの終了操作とまとめて判定し、未保存なら確認します。キャンセルやダイアログ表示失敗時は続行します。コンソールモードとゲスト自身の終了は確認対象外です。
 
 `--profile` を指定すると、120 フレームごと、およびフレームの処理時間が予算を超えた際（最大30フレームに1回）に、各処理の所要時間をマイクロ秒単位で出力します。イベント処理、音声ロック待ち、マウス入力、CPU/VDP、拡大・CRT フィルタ、テクスチャ転送、画面表示を切り分けられます。`present` は垂直同期待ちを含み、`total` はフレーム制御のスリープを含みません。
 
