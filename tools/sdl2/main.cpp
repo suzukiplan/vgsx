@@ -352,9 +352,7 @@ static void updateMouse(SDL_Window* window, bool enableMouse)
         left = 0 != (buttons & SDL_BUTTON(SDL_BUTTON_LEFT));
         right = 0 != (buttons & SDL_BUTTON(SDL_BUTTON_RIGHT));
     }
-    if (windowOptions & VGSX_SYSTEM_CURSOR) {
-        vgsx.mouseHidden();
-    } else if (window && enableMouse) {
+    if (window && enableMouse && !(windowOptions & VGSX_SYSTEM_CURSOR)) {
         bool hide = 0 <= x && x < VDP_WIDTH && 0 <= y && y < VDP_HEIGHT;
 #ifdef __APPLE__
         hide = hide && SDL_GetMouseFocus() == window && SDL_GetKeyboardFocus() == window;
@@ -434,7 +432,10 @@ static const VGSX_HostAPI hostApi = {
     []() -> int { SoundLock lock(soundMutex); return vgsx.isVgmPlaying(); },
     []() { SoundLock lock(soundMutex); return vgsx.getVgmPositionSamples(); },
     vgsx.ctx.ram, sizeof(vgsx.ctx.ram),
-    [](uint32_t flags) { windowOptions = flags; },
+    [](uint32_t flags) {
+        windowOptions = flags;
+        vgsx.setMouseCursorSuppressed((flags & VGSX_SYSTEM_CURSOR) != 0);
+    },
     [](int dirty) { unsavedChanges = dirty != 0; },
     []() { quitRequested = true; },
 };

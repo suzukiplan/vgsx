@@ -241,6 +241,7 @@ class VGSX
     inline void mouseReset(void) { memset(&this->ctx.mouse, 0, sizeof(this->ctx.mouse)); }
     inline void mouseEnabled(void) { this->mouseEnabledFlag = true; }
     inline void mouseDisabled(void) { this->mouseEnabledFlag = false; }
+    inline void setMouseCursorSuppressed(bool suppressed) { this->mouseCursorSuppressed = suppressed; }
     inline void mouseShow(void) { this->ctx.mouse.hidden = false; }
     inline void mouseHidden(void) { this->ctx.mouse.hidden = true; }
     inline void mouseSetPattern(uint32_t ptn) { this->ctx.mouse.ptn = ptn & 0xFFFF; }
@@ -272,6 +273,7 @@ class VGSX
     std::function<uint32_t(uint32_t port)> inputCallback;
     std::function<void(uint32_t port, uint32_t value)> outputCallback;
     bool mouseEnabledFlag;
+    bool mouseCursorSuppressed = false;
     bool mouseScrollReverseVFlag;
 
     bool ignoreReset;
