@@ -1709,10 +1709,40 @@ static int test_keyboard()
     return 0;
 }
 
+static int test_host_cursor_suppression()
+{
+    vgsx.reset();
+    // Skip CPU execution while exercising the normal end-of-frame rendering path.
+    vgsx.outPort(VGS_ADDR_EXIT, 0);
+    vgsx.mouseEnabled();
+    vgsx.setMouseCursorSuppressed(true);
+    vgsx.mouseUpdate(0, 0, true, false, 0, 0);
+    vgsx.outPort(VGS_ADDR_MOUSE_HIDDEN, 0);
+    vgsx.outPort(VGS_ADDR_MOUSE_PATTERN, 4);
+    vgsx.outPort(VGS_ADDR_MOUSE_PALETTE, 1);
+    constexpr uint32_t color = 0x123456;
+    std::memset(vgsx.vdp.ctx.ptn[4], 0x11, 32);
+    vgsx.vdp.ctx.palette[1][1] = color;
+    vgsx.tick();
+    if (vgsx.getDisplay()[0] == color) return fail("guest overrode host cursor suppression");
+    if (vgsx.inPort(VGS_ADDR_MOUSE_HIDDEN) || !vgsx.inPort(VGS_ADDR_MOUSE_LEFT))
+        return fail("host cursor suppression changed guest mouse state");
+    vgsx.setMouseCursorSuppressed(false);
+    vgsx.tick();
+    if (vgsx.getDisplay()[0] != color) return fail("guest cursor did not resume");
+    vgsx.outPort(VGS_ADDR_MOUSE_HIDDEN, 1);
+    vgsx.tick();
+    if (vgsx.getDisplay()[0] == color) return fail("guest cursor hide ignored");
+    vgsx.mouseDisabled();
+    vgsx.reset();
+    return 0;
+}
+
 int main(int argc, char** argv)
 {
     vgsx.disableBootBios();
 
+    if (int rc = test_host_cursor_suppression(); rc) return rc;
     if (int rc = test_midi(); rc) return rc;
     if (int rc = test_keyboard(); rc) return rc;
     if (int rc = test_readme_vdp_register_doc(); rc) return rc;
