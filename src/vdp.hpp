@@ -977,7 +977,7 @@ class VDP
             };
             auto bounds = [&](int32_t destination, int32_t pivot, int axisScale, bool flip, int limit) {
                 constexpr int64_t step = 65536 * 100;
-                auto floorPixel = [](int64_t value) {
+                auto floorPixel = [step](int64_t value) {
                     return value >= 0 ? value / step : (value - step + 1) / step;
                 };
                 const int64_t displacement = (32768 - (int64_t)destination * coordScale) * 100;
