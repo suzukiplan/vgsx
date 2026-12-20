@@ -1261,6 +1261,8 @@ FIFOは8 KiB（2,048件）です。満杯で次のイベントを受信すると
 ### 0xE030xx[io] - SaveData
 
 このインタフェースは、プログラムが **RAM 上のデータを永続ストレージ（`save.dat`）へ保存** したり、**過去に保存したデータを RAM に読み戻す** ことを可能にします。  
+
+C++ のホスト側では、`void VGSX::setSaveDataPath(const std::string& path)` に UTF-8 のファイルパスを指定できます（例：`vgsx.setSaveDataPath("saves/slot 1.sram")`）。相対パスは作業ディレクトリを基準とします。保存・読み込み・サイズ確認・暗黙セーブでは、この指定が `setSaveDataDirectory()` より優先されます。`vgsx.setSaveDataPath("")` で指定を解除すると、設定済みディレクトリ（初期値 `./`）の `save.dat` に戻ります。番号付きファイルには影響しません。
 出力（書き込み）としてアクセスするか、入力（読み出し）としてアクセスするかによって、同一の I/O アドレスで保存／読み込みの両方を扱います。
 
 #### Usage

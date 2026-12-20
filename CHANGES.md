@@ -2,6 +2,7 @@
 
 ## Version 1.14.0 (WIP)
 
+- Core: Added `VGSX::setSaveDataPath()` to override the SRAM file path.
 - Core: playback on memory vgm function
 - SDL2 emulator: host plugin function
 - SDL2 emulator: Host API v2 lets plugins access guest RAM, request a quit, and prompt before quitting with unsaved changes.

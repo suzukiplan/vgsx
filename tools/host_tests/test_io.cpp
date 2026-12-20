@@ -1297,9 +1297,11 @@ static int test_implicit_save()
     struct SaveDirectory {
         char path[64] = "/tmp/vgsx-save-XXXXXX";
         std::string file;
+        std::string custom;
         ~SaveDirectory()
         {
             if (!file.empty()) {
+                if (!custom.empty()) std::remove(custom.c_str());
                 std::remove(file.c_str());
                 rmdir(path);
             }
@@ -1394,6 +1396,36 @@ static int test_implicit_save()
     vgs->saveImplicit();
     if (!expectFile({'8'})) return fail("legacy load should remember actual file size");
     vgs->outPort(VGS_ADDR_SAVE_IMPLICIT, 0);
+
+    directory.custom = std::string(directory.path) + "/セーブ 01.sram";
+    vgs->setSaveDataPath(directory.custom);
+    vgs->setSaveDataDirectory(directory.path);
+    select(0xF00050, 2);
+    if (vgs->inPort(VGS_ADDR_SAVE_CHECK) || vgs->inPort(VGS_ADDR_SAVE_EXECUTE)) return fail("missing custom save must not fall back");
+    std::memcpy(vgs->ctx.ram + 0x50, "AB", 2);
+    vgs->outPort(VGS_ADDR_SAVE_EXECUTE, 2);
+    if (vgs->inPort(VGS_ADDR_SAVE_CHECK) != 2) return fail("custom save size");
+    vgs->ctx.ram[0x50] = 'C';
+    vgs->outPort(VGS_ADDR_SAVE_IMPLICIT, 1);
+    vgs->saveImplicit();
+    vgs->outPort(VGS_ADDR_SAVE_IMPLICIT, 0);
+    std::memset(vgs->ctx.ram + 0x50, 0, 2);
+    if (vgs->inPort(VGS_ADDR_SAVE_EXECUTE) != 2 || std::memcmp(vgs->ctx.ram + 0x50, "CB", 2)) return fail("custom implicit save and load");
+    if (std::remove(directory.custom.c_str())) return fail("expected exact custom filename");
+    bool writeError = false;
+    vgs->setLogCallback([&](VGSX::LogLevel level, const char*) {
+        if (level == VGSX::LogLevel::E) writeError = true;
+    });
+    vgs->setSaveDataPath(directory.file + "/invalid");
+    vgs->outPort(VGS_ADDR_SAVE_EXECUTE, 2);
+    vgs->setLogCallback(nullptr);
+    if (!writeError) return fail("unwritable custom path should report an error");
+    if (vgs->inPort(VGS_ADDR_SAVE_CHECK) || vgs->inPort(VGS_ADDR_SAVE_EXECUTE)) return fail("invalid custom path");
+    vgs->setSaveDataPath("");
+    if (vgs->inPort(VGS_ADDR_SAVE_CHECK) != 1 || vgs->inPort(VGS_ADDR_SAVE_EXECUTE) != 1 || vgs->ctx.ram[0x50] != '8') return fail("restore original save.dat");
+    vgs->outPort(VGS_ADDR_SAVE_EXECUTE, 2);
+    if (!expectFile({'8', 'B'})) return fail("restore save.dat writes");
+
     vgs->setSaveDataDirectory((directory.file + "/missing").c_str());
     select(0xF00000, 1);
     vgs->outPort(VGS_ADDR_SAVE_EXECUTE, 1);
