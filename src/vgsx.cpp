@@ -34,6 +34,13 @@
 #include "utf8_to_sjis.h"
 #include "vgmdrv.hpp"
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 #define LIMIT_CLOCKS 100000000
 
 static int illegal_instruction_logger(int opcode);
@@ -577,22 +584,40 @@ bool VGSX::validSaveRegion(uint32_t address, uint32_t size)
     return true;
 }
 
+FILE* VGSX::openSaveData(bool write) const
+{
+    const char* mode = write ? "wb" : "rb";
+    if (this->saveDataPath.empty()) {
+        return fopen((std::string(this->saveDataDir) + "save.dat").c_str(), mode);
+    }
+    const auto& path = this->saveDataPath;
+    if (path.find('\0') != std::string::npos) return nullptr;
+#ifdef _WIN32
+    int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path.c_str(), -1, nullptr, 0);
+    if (!length) return nullptr;
+    std::vector<wchar_t> widePath(length);
+    if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path.c_str(), -1, widePath.data(), length)) return nullptr;
+    return _wfopen(widePath.data(), write ? L"wb" : L"rb");
+#else
+    return fopen(path.c_str(), mode);
+#endif
+}
+
 bool VGSX::writeSaveData(uint32_t address, uint32_t size)
 {
-    std::string path = this->saveDataDir;
-    path += "save.dat";
-    FILE* fp = fopen(path.c_str(), "wb");
+    const char* name = this->saveDataPath.empty() ? "save.dat" : "SRAM";
+    FILE* fp = this->openSaveData(true);
     if (!fp) {
-        putlog(LogLevel::E, "save.dat open failed!");
+        putlog(LogLevel::E, "%s open failed!", name);
         return false;
     }
     const bool written = size == fwrite(&this->ctx.ram[address & 0xFFFFF], 1, size, fp);
     const bool closed = fclose(fp) == 0;
     if (!written || !closed) {
-        putlog(LogLevel::E, "save.dat write failed!");
+        putlog(LogLevel::E, "%s write failed!", name);
         return false;
     }
-    putlog(LogLevel::N, "save.dat wrote (%u bytes)", size);
+    putlog(LogLevel::N, "%s wrote (%u bytes)", name, size);
     return true;
 }
 
@@ -1233,9 +1258,7 @@ uint32_t VGSX::inPort(uint32_t address)
                 // Remember the full initialized region, including bytes absent from older files.
                 this->implicitSave = {this->ctx.save.address, requestedSize};
             }
-            std::string path = saveDataDir;
-            path += "save.dat";
-            FILE* fp = fopen(path.c_str(), "rb");
+            FILE* fp = this->openSaveData(false);
             if (!fp) {
                 putlog(LogLevel::E, "failed load request (File Not Found!)");
                 return 0;
@@ -1274,27 +1297,26 @@ uint32_t VGSX::inPort(uint32_t address)
             if (!requestedSize) {
                 this->implicitSave = {this->ctx.save.address, static_cast<uint32_t>(size)};
             }
-            putlog(LogLevel::N, "save.dat read (%u bytes)", size);
+            putlog(LogLevel::N, "%s read (%u bytes)", this->saveDataPath.empty() ? "save.dat" : "SRAM", size);
             return size;
         }
 
-        case VGS_ADDR_SAVE_CHECK: // Check save.dat size
+        case VGS_ADDR_SAVE_CHECK: // Check SRAM size
         {
-            std::string path = saveDataDir;
-            path += "save.dat";
-            FILE* fp = fopen(path.c_str(), "rb");
+            const char* name = this->saveDataPath.empty() ? "save.dat" : "SRAM";
+            FILE* fp = this->openSaveData(false);
             if (!fp) {
-                putlog(LogLevel::W, "failed check save.dat size request (File Not Found!)");
+                putlog(LogLevel::W, "failed check %s size request (File Not Found!)", name);
                 return 0;
             }
             if (fseek(fp, 0, SEEK_END) < 0) {
-                putlog(LogLevel::W, "failed check save.dat size request (Seek END Failed!)");
+                putlog(LogLevel::W, "failed check %s size request (Seek END Failed!)", name);
                 fclose(fp);
                 return 0;
             }
             int32_t size = ftell(fp);
             if (size < 1 || 0x100000 < size) {
-                putlog(LogLevel::W, "failed check save.dat size request (Invalid Size: %d)", size);
+                putlog(LogLevel::W, "failed check %s size request (Invalid Size: %d)", name, size);
                 fclose(fp);
                 return 0;
             }

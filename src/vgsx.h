@@ -29,6 +29,7 @@
 #include <math.h>
 #include <time.h>
 #include <functional>
+#include <string>
 #include <utility>
 #include "vdp.hpp"
 #include "midi_input.hpp"
@@ -223,6 +224,8 @@ class VGSX
     void useYm2612AnalogRe1ePreset();
     void useYm2612AnalogWarmPreset();
 
+    void setSaveDataPath(const std::string& path) { this->saveDataPath = path; }
+
     void setSaveDataDirectory(const char* dir)
     {
         memset(saveDataDir, 0, sizeof(saveDataDir));
@@ -267,6 +270,8 @@ class VGSX
     bool implicitSaveEnabled;
     bool writeSaveData(uint32_t address, uint32_t size);
     bool validSaveRegion(uint32_t address, uint32_t size);
+    FILE* openSaveData(bool write) const;
+    std::string saveDataPath;
     char saveDataDir[1024];
     bool subscribedInput;
     bool subscribedOutput;

@@ -1337,6 +1337,8 @@ The 8 KiB FIFO holds 2,048 events. If a new event arrives while full, the emulat
 ### 0xE030xx[io] - SaveData
 
 This interface allows the program to **save data from RAM to persistent storage (`save.dat`)** and **load previously saved data back into RAM**.
+
+A C++ host can call `void VGSX::setSaveDataPath(const std::string& path)` with a UTF-8 file path, for example `vgsx.setSaveDataPath("saves/slot 1.sram")`. Relative paths resolve from the working directory. This path takes precedence over `setSaveDataDirectory()` for saves, loads, size checks and implicit saves. Call `vgsx.setSaveDataPath("")` to restore `save.dat` in the configured directory (default `./`). Numbered files are unaffected.
 The same I/O address is used for both operations, depending on whether it is accessed as an output or an input.
 
 #### Usage
