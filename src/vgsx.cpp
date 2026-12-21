@@ -29,17 +29,20 @@
 #include <vector>
 #include <string>
 #include "vgsx.h"
-#include "musashi.hpp"
-#include "vgs_io.h"
-#include "utf8_to_sjis.h"
-#include "vgmdrv.hpp"
-
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include <windows.h>
 #endif
+
+#ifdef EXCEPTION_ILLEGAL_INSTRUCTION
+#undef EXCEPTION_ILLEGAL_INSTRUCTION
+#endif
+#include "musashi.hpp"
+#include "vgs_io.h"
+#include "utf8_to_sjis.h"
+#include "vgmdrv.hpp"
 
 #define LIMIT_CLOCKS 100000000
 
